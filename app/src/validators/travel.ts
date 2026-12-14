@@ -27,8 +27,12 @@ export const sectorLatitudeSchema = z
 
 /** Accept the departure hint while deriving departure and landing from server state. */
 export const startGlobalMoveSchema = z
-  .strictObject({ sector: sectorIdSchema, curSector: sectorIdSchema.optional() })
-  .transform(({ sector }) => ({ sector }));
+  .strictObject({
+    sector: sectorIdSchema,
+    curSector: sectorIdSchema.optional(),
+    preventAutoWake: z.boolean().optional(),
+  })
+  .transform(({ curSector: _curSector, ...input }) => input);
 
 /** Sector picker shared by the quick-travel and find-sector forms. */
 export const sectorFormSchema = z.object({ sector: sectorIdSchema });

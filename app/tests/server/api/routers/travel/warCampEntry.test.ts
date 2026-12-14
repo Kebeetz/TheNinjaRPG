@@ -3,6 +3,10 @@ import type { SQL } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { IMG_AVATAR_DEFAULT, SECTOR_HEIGHT, SECTOR_WIDTH } from "@/drizzle/constants";
 import { warCamp } from "@/drizzle/schema";
+import {
+  actionStatusMessage,
+  WAKE_CONFIRMATION_REQUIRED,
+} from "@/libs/actionReadiness";
 import type { NormalizedSectorMap } from "@/libs/sector-map/types";
 import { travelRouter } from "@/server/api/routers/travel";
 import type { DrizzleClient } from "@/server/db";
@@ -42,6 +46,8 @@ const fixture = ({
   queued = false,
   settledVillage = "neutral",
   failedCampReads = 0,
+  asleep = false,
+  autoWakeUp = true,
 } = {}) => {
   const reads: string[] = [];
   const campSectors: number[] = [];
@@ -53,7 +59,8 @@ const fixture = ({
     username: "Visitor",
     sector: SECTOR,
     villageId: "neutral",
-    status: "AWAKE",
+    status: asleep ? "ASLEEP" : "AWAKE",
+    autoWakeUp,
     updatedAt: new Date(),
     energyQueueHead: 0,
     energyQueueTail: queued ? 1 : 0,
@@ -131,9 +138,10 @@ const fixture = ({
     }),
   } as unknown as DrizzleClient;
   stubProfile("fetchUser", readUser);
-  stubProfile("fetchUpdatedUser", async () => ({
-    user: { ...user, villageId: settledVillage },
-  }));
+  stubProfile("fetchUpdatedUser", async () => {
+    reads.push("settlement");
+    return { user: { ...user, villageId: settledVillage } };
+  });
   const api = callerForDatabase(travelRouter, user.userId, client);
   const move = (
     longitude: number,
@@ -174,6 +182,27 @@ afterEach(() => {
 });
 
 describe("travel camp admission scheduling", () => {
+  it.each([true, false])(
+    "keeps a guarded traveler asleep with automatic waking set to %s",
+    async (autoWakeUp) => {
+      const test = fixture({ asleep: true, autoWakeUp, queued: true });
+      test.releaseUser();
+      expect(
+        await test.api.startGlobalMove({
+          sector: neighbors.east,
+          preventAutoWake: true,
+        }),
+      ).toMatchObject({
+        success: false,
+        message: autoWakeUp
+          ? WAKE_CONFIRMATION_REQUIRED
+          : actionStatusMessage("ASLEEP"),
+      });
+      expect(test.reads).not.toContain("settlement");
+      expect(test.getWrites()).toBe(0);
+    },
+  );
+
   it("starts global-travel admission reads while the user read is still pending", async () => {
     const test = fixture();
     const before = Date.now();

@@ -4,7 +4,7 @@ import { DoorOpen, Swords } from "lucide-react";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import { useLeaveRankedQueue } from "@/hooks/useLeaveRankedQueue";
-import { useQuickMatch, useQuickQueueAction } from "@/hooks/useQuickPvp";
+import { useLeaveQuickPvp, useQuickMatch } from "@/hooks/useQuickPvp";
 import Link from "@/layout/Link";
 import { describeQueuedActivity } from "@/libs/queuedActivity";
 import { cn } from "@/libs/shadui";
@@ -81,7 +81,7 @@ const QueuedActivityNotice: React.FC<{ className?: string }> = ({ className }) =
     });
   const { mutate: leaveRanked, isPending: isLeavingRanked } = useLeaveRankedQueue();
 
-  const quick = useQuickQueueAction("leave");
+  const quick = useLeaveQuickPvp();
   if (!activity) return null;
   const { text, href, linkLabel } = describeQueuedActivity(activity);
   const canLeave = !["DUNGEON", "CARAVAN", "UNKNOWN"].includes(activity.kind);

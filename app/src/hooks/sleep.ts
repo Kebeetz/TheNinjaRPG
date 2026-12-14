@@ -3,8 +3,8 @@ import { useLocalStorage } from "@/hooks/localstorage";
 import { showMutationToast } from "@/libs/toast";
 import { useUserDataRef, useUserInfo } from "@/utils/UserContext";
 
-/** Keep the optional arena wake prompt with the browser's combat preferences. */
-export const useArenaWakeConfirmationSetting = () =>
+/** Reuse the saved browser preference for actions that request wake confirmation. */
+export const useWakeConfirmationSetting = () =>
   useLocalStorage("arenaConfirmWake", false);
 
 /**

@@ -2,21 +2,23 @@ import type { RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import Modal from "@/layout/Modal";
 
-/** Use the shared confirmation modal while the selected arena start settles. */
-export function ArenaWakeConfirmation({
+/** Use the shared confirmation modal while the selected action settles. */
+export function WakeConfirmation({
   action,
   open,
   isPending,
   onCancel,
   onConfirm,
   returnFocusRef,
+  getReturnFocus,
 }: {
-  action: "start the fight" | "start training";
+  action: "start the fight" | "start training" | "join Quick PvP";
   open: boolean;
   isPending: boolean;
   onCancel: () => void;
   onConfirm: () => void;
-  returnFocusRef: RefObject<HTMLButtonElement | null>;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  getReturnFocus?: () => HTMLElement | null;
 }) {
   return (
     <Modal
@@ -26,7 +28,9 @@ export function ArenaWakeConfirmation({
       isLoading={isPending}
       closeWhenSettled
       returnFocusRef={returnFocusRef}
+      getReturnFocus={getReturnFocus}
       proceed_label={`Wake up and ${action}`}
+      footerClassName="[&>:is(button,a)]:min-h-[44px] sm:[&>:is(button,a)]:min-h-[44px]"
       proceed_loading_label="Starting"
       onAccept={onConfirm}
       closeButton={false}

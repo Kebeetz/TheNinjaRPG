@@ -46,6 +46,19 @@ test("startGlobalMoveSchema accepts and discards the client departure hint", () 
   });
 });
 
+test("startGlobalMoveSchema preserves a boolean request to prevent auto-wake", () => {
+  expect(
+    startGlobalMoveSchema.parse({
+      sector: 1649,
+      curSector: 200,
+      preventAutoWake: true,
+    }),
+  ).toEqual({ sector: 1649, preventAutoWake: true });
+  expect(
+    startGlobalMoveSchema.safeParse({ sector: 1649, preventAutoWake: "true" }).success,
+  ).toBe(false);
+});
+
 test("startGlobalMoveSchema rejects client-supplied landing coordinates", () => {
   const result = startGlobalMoveSchema.safeParse({
     sector: 1649,

@@ -1,6 +1,7 @@
 "use client";
 
 import { Swords } from "lucide-react";
+import { useRef } from "react";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,8 +10,13 @@ import {
   QUICK_PVP_REQUIRED_RANK,
   QUICK_PVP_WIN_SILVER,
 } from "@/drizzle/constants";
-import { useQuickPvpSwitch, useQuickQueueAction } from "@/hooks/useQuickPvp";
+import {
+  useJoinQuickPvp,
+  useLeaveQuickPvp,
+  useQuickPvpSwitch,
+} from "@/hooks/useQuickPvp";
 import Loader from "@/layout/Loader";
+import { WakeConfirmation } from "@/layout/WakeConfirmation";
 import { hasRequiredRank } from "@/libs/rank";
 import { canManageQuickPvp } from "@/utils/permissions";
 import { useRequiredUserDataSelector } from "@/utils/UserContext";
@@ -25,24 +31,31 @@ export function QuickPvpMode() {
     staleTime: 15000,
     refetchInterval: 15000,
   });
-  const join = useQuickQueueAction("join");
-  const leave = useQuickQueueAction("leave");
+  const eligible = !!user && hasRequiredRank(user.rank, QUICK_PVP_REQUIRED_RANK);
+  const canJoin = eligible && !!data?.enabled && !data.inQueue;
+  const join = useJoinQuickPvp(canJoin);
+  const leave = useLeaveQuickPvp();
   const toggle = useQuickPvpSwitch();
-  if (error)
-    return (
-      <Button variant="outline" onClick={() => void refetch()}>
-        Retry loading Quick PvP
-      </Button>
-    );
+  const joinButton = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const retry = error && (
+    <Button variant="outline" onClick={() => void refetch()}>
+      Retry loading Quick PvP
+    </Button>
+  );
+  if (!data && retry) return retry;
   if (!data || !user) return <Loader explanation="Loading Quick PvP" />;
-  const eligible = hasRequiredRank(user.rank, QUICK_PVP_REQUIRED_RANK);
   const action = data.inQueue ? leave : join;
   return (
     <section
       aria-label="Quick PvP"
       className="bg-card flex flex-col gap-3 rounded-xl border p-4"
     >
-      <h2 className="flex items-center gap-2 text-base font-bold">
+      <h2
+        ref={heading}
+        tabIndex={-1}
+        className="flex items-center gap-2 text-base font-bold"
+      >
         <Swords className="h-5 w-5" aria-hidden />
         Quick PvP
       </h2>
@@ -72,13 +85,11 @@ export function QuickPvpMode() {
             ? " · Requires Chunin or higher"
             : ""}
       </p>
+      {retry}
       <Button
-        disabled={
-          join.isPending ||
-          leave.isPending ||
-          (!data.inQueue && (!eligible || !data.enabled))
-        }
-        onClick={() => action.mutate()}
+        ref={joinButton}
+        disabled={join.isPending || leave.isPending || (!data.inQueue && !canJoin)}
+        onClick={data.inQueue ? () => leave.mutate() : join.start}
       >
         {action.isPending
           ? data.inQueue
@@ -89,6 +100,15 @@ export function QuickPvpMode() {
             : "Find quick match"}
       </Button>
       {action.data && !action.data.success && <p role="alert">{action.data.message}</p>}
+      <WakeConfirmation
+        action="join Quick PvP"
+        isPending={join.isPending}
+        getReturnFocus={() => {
+          const button = joinButton.current;
+          return button?.isConnected && !button.disabled ? button : heading.current;
+        }}
+        {...join.wakeConfirmation}
+      />
       {canManageQuickPvp(user.role) && (
         <Button
           variant="outline"

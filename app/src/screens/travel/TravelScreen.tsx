@@ -29,7 +29,7 @@ export function TravelScreen({
 /** Travel owns URL requests and redirects; the session can be hosted independently. */
 function TravelRoute({ immersive, isInteractive }: TravelScreenProps) {
   const session = useTravelSession(isInteractive);
-  const { userData, setLocationRequest } = session;
+  const { userData, isStartingTravel, setLocationRequest } = session;
   const searchParams = useSearchParams();
   const pathname = usePublicPathname();
   const requestedLocationRef = useRef<string | null>(null);
@@ -53,7 +53,7 @@ function TravelRoute({ immersive, isInteractive }: TravelScreenProps) {
       requestedLocationRef.current = null;
       return;
     }
-    if (!userData) return;
+    if (!userData || isStartingTravel) return;
     const key = searchParams.toString();
     if (requestedLocationRef.current === key) return;
     requestedLocationRef.current = key;
@@ -72,7 +72,15 @@ function TravelRoute({ immersive, isInteractive }: TravelScreenProps) {
         confirmed: confirmedHref === getTravelHref(parsed.data),
       });
     else showMutationToast({ success: false, message: "Invalid travel location" });
-  }, [pathname, searchParams, userData, router, setLocationRequest, store]);
+  }, [
+    pathname,
+    searchParams,
+    userData,
+    isStartingTravel,
+    router,
+    setLocationRequest,
+    store,
+  ]);
 
   useEffect(() => {
     if (

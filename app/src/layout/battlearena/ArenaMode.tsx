@@ -14,12 +14,12 @@ import { useCombatPreload } from "@/hooks/combatEntry";
 import { useSleepToggle } from "@/hooks/sleep";
 import { useTutorialStep } from "@/hooks/tutorial";
 import { useStartArenaBattle } from "@/hooks/useStartArenaBattle";
-import { ArenaWakeConfirmation } from "@/layout/battlearena/ArenaWakeConfirmation";
 import { BattleSetupPanel } from "@/layout/battlearena/BattleSetupPanel";
 import Image from "@/layout/Image";
 import type { GenericObject } from "@/layout/ItemWithEffects";
 import ItemWithEffects from "@/layout/ItemWithEffects";
 import Loader from "@/layout/Loader";
+import { WakeConfirmation } from "@/layout/WakeConfirmation";
 import { showActionReadinessToast } from "@/libs/actionFeedback";
 import { useRequiredUserDataSelector } from "@/utils/UserContext";
 
@@ -167,7 +167,7 @@ export function ArenaMode({ aiId, setAiId }: ArenaModeProps) {
       aria-busy={isAttacking}
       className="flex min-w-0 flex-col gap-3"
     >
-      <ArenaWakeConfirmation
+      <WakeConfirmation
         {...wakeConfirmation}
         isPending={isAttacking}
         action="start the fight"

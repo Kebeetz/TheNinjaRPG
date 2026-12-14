@@ -25,9 +25,10 @@ import {
   village,
 } from "@/drizzle/schema";
 import {
-  ARENA_WAKE_CONFIRMATION_REQUIRED,
   AUTO_CHECKOUT_MESSAGE,
   AUTO_WAKE_MESSAGE,
+  actionStatusMessage,
+  WAKE_CONFIRMATION_REQUIRED,
 } from "@/libs/actionReadiness";
 import { Pusher } from "@/libs/pusher";
 import { combatRouter, initiateBattle } from "@/server/api/routers/combat";
@@ -157,12 +158,21 @@ describeWithDatabase("arena readiness reads", () => {
     const database = await getTestDatabase();
     await database
       .update(userData)
+      .set({ status: "ASLEEP", autoWakeUp: false })
+      .where(eq(userData.userId, userId));
+
+    expect(await launch(database, { aiId, preventAutoWake: true })).toMatchObject({
+      success: false,
+      message: actionStatusMessage("ASLEEP"),
+    });
+    await database
+      .update(userData)
       .set({ status: "ASLEEP", autoWakeUp: true })
       .where(eq(userData.userId, userId));
 
     expect(await launch(database, { aiId, preventAutoWake: true })).toMatchObject({
       success: false,
-      message: ARENA_WAKE_CONFIRMATION_REQUIRED,
+      message: WAKE_CONFIRMATION_REQUIRED,
     });
     expect(await fetchActionUser(database, userId)).toMatchObject({
       status: "ASLEEP",

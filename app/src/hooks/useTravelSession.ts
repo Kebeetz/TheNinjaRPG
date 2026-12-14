@@ -20,12 +20,17 @@ import { useAutoAttackMode } from "@/hooks/autoAttack";
 import { useCharacterCatalogLoader } from "@/hooks/characterSprites";
 import { useLocalStorage } from "@/hooks/localstorage";
 import { useMap } from "@/hooks/map";
+import { useWakeConfirmationSetting } from "@/hooks/sleep";
 import { useTutorialStep } from "@/hooks/tutorial";
 import { useConsumeItem } from "@/hooks/useItemActions";
 import { useMapAssetLibrary } from "@/hooks/useMapAssetLibrary";
 import { useSectorCacheUpdate } from "@/hooks/useSectorCacheUpdate";
+import { useSingleFlight } from "@/hooks/useSingleFlight";
 import { showActionReadinessToast } from "@/libs/actionFeedback";
-import { canAttemptAwakeAction } from "@/libs/actionReadiness";
+import {
+  canAttemptAwakeAction,
+  WAKE_CONFIRMATION_REQUIRED,
+} from "@/libs/actionReadiness";
 import { unpackSectorEntry, type WithUnpackedMap } from "@/libs/sector-map/packing";
 import {
   findNearestWalkableCoordinate,
@@ -79,6 +84,7 @@ export function useTravelSession(isInteractive = true) {
     false,
   );
   const [autoAttackMode, setAutoAttackMode] = useAutoAttackMode();
+  const [confirmWake] = useWakeConfirmationSetting();
   const [showModal, setShowModal] = useState<boolean>(false);
   const [showSorrounding, setShowSorrounding] = useState<boolean>(false);
   const [showAutoAttackModal, setShowAutoAttackModal] = useState<boolean>(false);
@@ -137,6 +143,14 @@ export function useTravelSession(isInteractive = true) {
   const positionChanged = useRef(() => {});
   const userRef = useUserDataRef(() => positionChanged.current());
   const userData = profile ? userRef.current : undefined;
+  const globalDeparture = useSingleFlight<{
+    userId: string;
+    confirmedWake: boolean;
+    location?: TravelRequest;
+  }>();
+  const requiresWakeConfirmation =
+    !!globalDeparture.pending?.confirmedWake ||
+    (confirmWake && userData?.status === "ASLEEP" && !!userData.autoWakeUp);
   const [unreconciledAdmission, setUnreconciledAdmission] =
     useState<ConfirmedTravelAdmission | null>(null);
   const [isRetryingAdmission, setIsRetryingAdmission] = useState(false);
@@ -492,7 +506,7 @@ export function useTravelSession(isInteractive = true) {
   }, [tutorialFocusSector]);
 
   // Mutations
-  const { mutate: startGlobalMove, isPending: isStartingTravel } =
+  const { mutate: startGlobalMove, isPending: isGlobalMovePending } =
     api.travel.startGlobalMove.useMutation({
       onMutate: async (variables) => {
         // A pending local walk must not keep a target after we flip status;
@@ -518,8 +532,9 @@ export function useTravelSession(isInteractive = true) {
           revision: prepareUserUpdate(),
         };
       },
-      onError: async (_error, _variables, previous) => {
+      onError: async (error, _variables, previous) => {
         setAutoDestination(null);
+        showMutationToast({ success: false, message: error.message });
         if (previous) {
           await updateUser(
             {
@@ -531,8 +546,14 @@ export function useTravelSession(isInteractive = true) {
         }
       },
       onSuccess: async (result, _variables, previous) => {
+        const departure = globalDeparture.current();
         showMutationToast(result);
         if (result.success && result.data) {
+          if (departure?.location) {
+            setLocationRequest((current) =>
+              current === departure.location ? null : current,
+            );
+          }
           if (
             previous &&
             result.fromSector !== undefined &&
@@ -581,8 +602,19 @@ export function useTravelSession(isInteractive = true) {
             { revision: previous.revision, refetch: false },
           );
         }
+        if (result.message === WAKE_CONFIRMATION_REQUIRED) {
+          await refreshUser();
+          if (departure?.location && departure.userId === userRef.current?.userId) {
+            const location = departure.location;
+            setLocationRequest(
+              (current) => current ?? { ...location, confirmed: false },
+            );
+          }
+        }
       },
+      onSettled: () => globalDeparture.release(),
     });
+  const isStartingTravel = globalDeparture.isPending || isGlobalMovePending;
 
   const { mutate: finishGlobalMove, isPending: isFinishingTravel } =
     api.travel.finishGlobalMove.useMutation({
@@ -678,21 +710,29 @@ export function useTravelSession(isInteractive = true) {
     });
 
   // Convenience for starting global move
-  const handleGlobalMove = useCallback(
-    (sector: number) => {
-      if (admissionRecovery) return;
-      // Guards against global movement
-      if (tutorialFocusSector !== null && sector !== tutorialFocusSector) {
-        showTutorialDestinationToast(sectorNames.get(tutorialFocusSector));
-        setAutoDestination(null);
-        return;
-      }
-      // Stop any local-sector movement and begin global travel immediately.
-      setTargetPosition(null);
-      startGlobalMove({ sector });
-    },
-    [admissionRecovery, tutorialFocusSector, sectorNames, startGlobalMove],
-  );
+  const handleGlobalMove = (
+    sector: number,
+    confirmedWake = false,
+    location?: TravelRequest,
+  ) => {
+    if (!userData || admissionRecovery || (requiresWakeConfirmation && !confirmedWake))
+      return;
+    if (tutorialFocusSector !== null && sector !== tutorialFocusSector) {
+      showTutorialDestinationToast(sectorNames.get(tutorialFocusSector));
+      if (location)
+        setLocationRequest((current) => (current === location ? null : current));
+      return;
+    }
+    if (!globalDeparture.claim({ userId: userData.userId, confirmedWake, location }))
+      return;
+    setAutoDestination(location ?? null);
+    // Stop any local-sector movement before starting the departure.
+    setTargetPosition(null);
+    startGlobalMove({
+      sector,
+      ...(confirmWake && !confirmedWake ? { preventAutoWake: true } : {}),
+    });
+  };
 
   // Whether world-travel can be started toward a given sector
   const canTravelTo = useCallback(
@@ -951,6 +991,7 @@ export function useTravelSession(isInteractive = true) {
     quickTravelForm,
     quickTravelSector,
     isStartingTravel,
+    requiresWakeConfirmation,
     finishGlobalMove,
     isFinishingTravel,
     joinVillage,

@@ -130,18 +130,28 @@ const settle = async (view: ReturnType<typeof show>) => {
   await waitFor(() => expect(view.queryByRole("status")).toBeNull());
 };
 
-it("offers the browser's arena prompt only when automatic waking is enabled", async () => {
+it("offers the browser's wake prompt only when automatic waking is enabled", async () => {
   const view = show();
-  const arenaPrompt = view.getByRole("switch", {
-    name: "Confirm waking in the Arena",
+  const wakePrompt = view.getByRole("switch", {
+    name: "Confirm before waking",
   });
-  expect(arenaPrompt.hasAttribute("disabled")).toBe(true);
+  expect(wakePrompt.hasAttribute("disabled")).toBe(true);
   await toggle(view);
   await settle(view);
-  expect(arenaPrompt.hasAttribute("disabled")).toBe(false);
-  fireEvent.click(arenaPrompt);
-  expect(arenaPrompt.getAttribute("aria-checked")).toBe("true");
+  expect(wakePrompt.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(wakePrompt);
+  expect(wakePrompt.getAttribute("aria-checked")).toBe("true");
   expect(localStorage.getItem("arenaConfirmWake")).toBe("true");
+  save = async () => ({ ...saved, userPatch: { autoWakeUp: false } });
+  await toggle(view);
+  await settle(view);
+  expect(wakePrompt.hasAttribute("disabled")).toBe(true);
+  expect(wakePrompt.getAttribute("aria-checked")).toBe("false");
+  expect(localStorage.getItem("arenaConfirmWake")).toBe("true");
+  save = async () => saved;
+  await toggle(view);
+  await settle(view);
+  expect(wakePrompt.getAttribute("aria-checked")).toBe("true");
 });
 
 it("retains the confirmed preference after an already-running stale profile read without another read", async () => {

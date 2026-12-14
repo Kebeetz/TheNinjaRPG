@@ -6,6 +6,7 @@ import {
   QUICK_PVP_SETTING,
   RANKED_PVP_STATS,
 } from "@/drizzle/constants";
+import { WAKE_CONFIRMATION_REQUIRED } from "@/libs/actionReadiness";
 import { pvpSilverToday } from "@/libs/pvpSilver";
 import { hasRequiredRank } from "@/libs/rank";
 import { fetchAllGameSettings, fetchUser } from "@/queries/profile";
@@ -71,41 +72,59 @@ export const quickPvpRouter = createTRPCRouter({
         message: input.enabled ? "Quick PvP enabled" : "Quick PvP disabled",
       };
     }),
-  join: protectedProcedure.output(userDeltaResponseSchema).mutation(async ({ ctx }) => {
-    const [user, settings] = await Promise.all([
-      fetchActionUser(ctx.drizzle, ctx.userId),
-      fetchAllGameSettings(ctx.drizzle),
-    ]);
-    if (!enabled(settings)) return errorResponse("Quick PvP is closed");
-    if (user.isBanned) return errorResponse("You are banned.");
-    const readiness = prepareActionReadiness(user, settings);
-    if (readiness.error) return errorResponse(readiness.error);
-    if (!hasRequiredRank(readiness.user.rank, QUICK_PVP_REQUIRED_RANK))
-      return errorResponse("Quick PvP requires Chunin or higher");
-    const id = nanoid();
-    await provisionQuickEntry(ctx.drizzle, ctx.userId, id);
-    let claimed = false;
-    try {
-      const result = await retryOnDeadlock(() =>
-        claimQuickEntry(ctx.drizzle, ctx.userId, id, readiness),
+  join: protectedProcedure
+    .input(z.object({ preventAutoWake: z.boolean().optional() }).nullish())
+    .output(userDeltaResponseSchema)
+    .mutation(async ({ ctx, input }) => {
+      const [user, settings] = await Promise.all([
+        fetchActionUser(ctx.drizzle, ctx.userId),
+        fetchAllGameSettings(ctx.drizzle),
+      ]);
+      if (!enabled(settings)) return errorResponse("Quick PvP is closed");
+      if (user.isBanned) return errorResponse("You are banned.");
+      const readiness = prepareActionReadiness(user, settings, undefined, {
+        preventAutoWake: input?.preventAutoWake,
+      });
+      if (readiness.error) return errorResponse(readiness.error);
+      if (!hasRequiredRank(readiness.user.rank, QUICK_PVP_REQUIRED_RANK))
+        return errorResponse("Quick PvP requires Chunin or higher");
+      const id = nanoid();
+      await provisionQuickEntry(ctx.drizzle, ctx.userId, id);
+      let claimed = false;
+      try {
+        const result = await retryOnDeadlock(() =>
+          claimQuickEntry(ctx.drizzle, ctx.userId, id, readiness),
+        );
+        claimed = result.rowsAffected > 0;
+      } finally {
+        if (!claimed)
+          await retryOnDeadlock(() => deleteQuickEntries(ctx.drizzle, [id], true));
+      }
+      if (!claimed) {
+        if (input?.preventAutoWake) {
+          const current = await fetchUser(ctx.drizzle, ctx.userId);
+          if (
+            current.status === "ASLEEP" &&
+            current.autoWakeUp &&
+            !current.isBanned &&
+            !current.battleId &&
+            hasRequiredRank(current.rank, QUICK_PVP_REQUIRED_RANK)
+          )
+            return errorResponse(WAKE_CONFIRMATION_REQUIRED);
+        }
+        return errorResponse("Queue or character changed. Try again.");
+      }
+      return actionReadinessResponse(
+        {
+          success: true,
+          message: "Queued for Quick PvP",
+          ...getPvpQueueUserUpdate(false),
+        },
+        readiness,
+        ctx.drizzle,
+        { status: "QUEUED" },
       );
-      claimed = result.rowsAffected > 0;
-    } finally {
-      if (!claimed)
-        await retryOnDeadlock(() => deleteQuickEntries(ctx.drizzle, [id], true));
-    }
-    if (!claimed) return errorResponse("Queue or character changed. Try again.");
-    return actionReadinessResponse(
-      {
-        success: true,
-        message: "Queued for Quick PvP",
-        ...getPvpQueueUserUpdate(false),
-      },
-      readiness,
-      ctx.drizzle,
-      { status: "QUEUED" },
-    );
-  }),
+    }),
   leave: protectedProcedure
     .output(userDeltaResponseSchema)
     .mutation(async ({ ctx }) => {

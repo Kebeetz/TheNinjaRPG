@@ -18,6 +18,11 @@ import {
   userJutsu,
   village,
 } from "@/drizzle/schema";
+import {
+  AUTO_WAKE_MESSAGE,
+  actionStatusMessage,
+  WAKE_CONFIRMATION_REQUIRED,
+} from "@/libs/actionReadiness";
 import { updateUser } from "@/libs/combat/database";
 import { calcBattleResult } from "@/libs/combat/settlement";
 import { Pusher, type PusherClient } from "@/libs/pusher";
@@ -38,7 +43,7 @@ import {
   insertUserItems,
   insertUsers,
 } from "../../../setup/factories";
-import { failStatements } from "../../../setup/statements";
+import { beforeStatements, failStatements } from "../../../setup/statements";
 import {
   callerFor,
   callerForDatabase,
@@ -144,6 +149,67 @@ describeWithDatabase("Quick PvP", () => {
     await updateUserDataForGET3(db);
     expect((await quickPlayer(db, "one"))?.status).toBe("AWAKE");
     expect((await quickPlayer(db, "two"))?.status).toBe("QUEUED");
+  });
+  it("rejects a stale unconfirmed join before provisioning an entry", async () => {
+    const db = await getTestDatabase();
+    await (await staff()).setEnabled({ enabled: true });
+    const caller = await player();
+    await db
+      .update(userData)
+      .set({ status: "ASLEEP", autoWakeUp: true })
+      .where(eq(userData.userId, "one"));
+    expect(await caller.join({ preventAutoWake: true })).toMatchObject({
+      success: false,
+      message: WAKE_CONFIRMATION_REQUIRED,
+    });
+    expect(await quickPlayer(db, "one")).toMatchObject({ status: "ASLEEP" });
+    expect(await db.query.quickPvpQueue.findMany()).toEqual([]);
+    expect(await caller.join()).toMatchObject({
+      success: true,
+      actionNotice: AUTO_WAKE_MESSAGE,
+      userPatch: { status: "QUEUED" },
+    });
+    expect(await caller.status()).toMatchObject({ inQueue: true, count: 1 });
+  });
+  it("preserves the sleep rejection when automatic waking is disabled", async () => {
+    const db = await getTestDatabase();
+    await (await staff()).setEnabled({ enabled: true });
+    const caller = await player();
+    await db
+      .update(userData)
+      .set({ status: "ASLEEP", autoWakeUp: false })
+      .where(eq(userData.userId, "one"));
+    for (const input of [{ preventAutoWake: true }, null]) {
+      expect(await caller.join(input)).toMatchObject({
+        success: false,
+        message: actionStatusMessage("ASLEEP"),
+      });
+    }
+    expect(await quickPlayer(db, "one")).toMatchObject({ status: "ASLEEP" });
+    expect(await db.query.quickPvpQueue.findMany()).toEqual([]);
+  });
+  it("requests wake confirmation if the actor fell asleep before the claim", async () => {
+    const db = await getTestDatabase();
+    await (await staff()).setEnabled({ enabled: true });
+    const concurrentSleep = beforeStatements(
+      db,
+      quickPvpQueue,
+      [
+        () =>
+          db
+            .update(userData)
+            .set({ status: "ASLEEP", autoWakeUp: true })
+            .where(eq(userData.userId, "one")),
+      ],
+      { operations: ["insert"] },
+    );
+    const caller = callerForDatabase(quickPvpRouter, "one", concurrentSleep);
+    expect(await caller.join({ preventAutoWake: true })).toMatchObject({
+      success: false,
+      message: WAKE_CONFIRMATION_REQUIRED,
+    });
+    expect(await quickPlayer(db, "one")).toMatchObject({ status: "ASLEEP" });
+    expect(await db.query.quickPvpQueue.findMany()).toEqual([]);
   });
   it("confirms a committed leave when retired-entry cleanup fails", async () => {
     const db = await getTestDatabase();

@@ -21,6 +21,7 @@ import * as ItemLoadoutSelector from "@/layout/ItemLoadoutSelector";
 import * as JutsuLoadoutSelector from "@/layout/JutsuLoadoutSelector";
 import * as TravelPosition from "@/layout/TravelPositionLabel";
 import { confirmedTravelHrefAtom } from "@/libs/confirmedTravel";
+import { TUTORIAL_STEPS } from "@/libs/tutorialSteps";
 import { TravelNavigationContext } from "@/screens/travel/TravelNavigationContext";
 import type { UserWithRelations } from "@/server/api/routers/profile";
 import * as UserContext from "@/utils/UserContext";
@@ -81,6 +82,7 @@ beforeEach(() => {
   mutation.mutate.mockClear();
   mutation.isPending = false;
   installBrowserGlobals();
+  localStorage.removeItem("arenaConfirmWake");
   actor = {
     userId: "actor",
     status: "AWAKE",
@@ -697,6 +699,111 @@ it.each([
     }
   },
 );
+
+it.each(["World Travel", "Auto Travel"])(
+  "asks for wake consent in the %s destination dialog",
+  async (title) => {
+    Object.assign(actor, { status: "ASLEEP", autoWakeUp: true });
+    localStorage.setItem("arenaConfirmWake", "true");
+    let session: ReturnType<typeof useTravelSession>;
+    function RequestedTravel() {
+      session = useTravelSession();
+      return <TravelView session={session} />;
+    }
+    const request = () => {
+      if (title === "World Travel") session.initiateTravelToSector(1539);
+      else
+        session.setLocationRequest({
+          sector: 1539,
+          longitude: 7,
+          latitude: 8,
+          confirmed: true,
+        });
+    };
+    const view = render(<RequestedTravel />);
+    await act(async () => request());
+    expect(view.getByRole("dialog", { name: title })).toBeTruthy();
+    expect(view.getAllByRole("dialog")).toHaveLength(1);
+    expect(view.getByText(/Traveling now will end your rest/)).toBeTruthy();
+    if (title === "Auto Travel")
+      expect(view.getByText(/position \[7, 8\]/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Stay asleep" }));
+      await flushRadixFocus();
+    });
+    expect(view.queryByRole("dialog", { name: title })).toBeNull();
+    expect(mutation.mutate).not.toHaveBeenCalled();
+    expect(actor.status).toBe("ASLEEP");
+    await act(async () => request());
+    fireEvent.click(view.getByRole("button", { name: "Wake up and travel" }));
+    expect(mutation.mutate).toHaveBeenCalledTimes(1);
+    expect(mutation.mutate).toHaveBeenCalledWith({ sector: 1539 });
+    expect(view.getByRole("dialog", { name: title }).getAttribute("aria-busy")).toBe(
+      "true",
+    );
+    expect(
+      (view.getByRole("button", { name: "Stay asleep" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  },
+);
+
+it("returns focus to Quick Travel when the sleeping player cancels", async () => {
+  Object.assign(actor, { status: "ASLEEP", autoWakeUp: true });
+  localStorage.setItem("arenaConfirmWake", "true");
+  const view = render(<TravelPage />);
+  const trigger = view.getByRole("button", { name: "Quick Travel" });
+  await act(async () => fireEvent.click(trigger));
+  const destination = view.getByRole("button", { name: /Home village/ });
+  await act(async () => fireEvent.click(destination));
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Stay asleep" }));
+    await flushRadixFocus();
+  });
+  expect(document.activeElement).toBe(destination.isConnected ? destination : trigger);
+  expect(mutation.mutate).not.toHaveBeenCalled();
+});
+
+it("keeps the active travel destination visible until departure settles", async () => {
+  const search = vi
+    .spyOn(navigation, "useSearchParams")
+    .mockReturnValue(
+      new URLSearchParams("sector=1539&longitude=7&latitude=8") as never,
+    );
+  const view = render(<TravelScreen />);
+  expect(view.getByText(/position \[7, 8\]/)).toBeTruthy();
+
+  mutation.isPending = true;
+  search.mockReturnValue(
+    new URLSearchParams("sector=1540&longitude=3&latitude=4") as never,
+  );
+  view.rerender(<TravelScreen />);
+  expect(view.getByText(/position \[7, 8\]/)).toBeTruthy();
+  expect(view.queryByText(/position \[3, 4\]/)).toBeNull();
+
+  mutation.isPending = false;
+  view.rerender(<TravelScreen />);
+  expect(view.getByText(/position \[3, 4\]/)).toBeTruthy();
+  expect(mutation.mutate).not.toHaveBeenCalled();
+});
+
+it("dismisses a URL destination blocked by the current travel lesson", async () => {
+  Object.assign(actor, { status: "ASLEEP", autoWakeUp: true, tutorialOn: true });
+  localStorage.setItem("arenaConfirmWake", "true");
+  vi.spyOn(tutorial, "useTutorialStep").mockReturnValue({
+    ...tutorial.useTutorialStep(),
+    currentStep: TUTORIAL_STEPS.find((step) => step.id === "mission-travel-to-pup"),
+    completeTutorialAction: vi.fn(),
+  });
+  vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+    new URLSearchParams("sector=1539") as never,
+  );
+  const view = render(<TravelScreen />);
+  await act(async () =>
+    fireEvent.click(view.getByRole("button", { name: "Wake up and travel" })),
+  );
+  expect(view.queryByRole("dialog", { name: "Auto Travel" })).toBeNull();
+  expect(mutation.mutate).not.toHaveBeenCalled();
+});
 
 it.each([
   ["a pasted link", "sector=1539&confirmed=1", null],

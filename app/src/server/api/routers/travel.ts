@@ -22,6 +22,7 @@ import {
   UserStatuses,
 } from "@/drizzle/constants";
 import { type UserData, userData } from "@/drizzle/schema";
+import { WAKE_CONFIRMATION_REQUIRED } from "@/libs/actionReadiness";
 import {
   anonymousSpriteAppearance,
   resolveSpriteAppearance,
@@ -735,7 +736,11 @@ export const travelRouter = createTRPCRouter({
       if (!targetSectorMap) {
         return errorResponse("The destination sector has no published map yet");
       }
-      if (hasEnergyQueue(user)) {
+      // Leave queued training untouched when a sleeping actor declines automatic wake-up.
+      if (
+        hasEnergyQueue(user) &&
+        !(input.preventAutoWake && user.status === "ASLEEP")
+      ) {
         const settled = await settleEnergyQueueUser(ctx.drizzle, ctx.userId);
         if (!settled) return errorResponse("User not found");
         user = settled;
@@ -743,7 +748,9 @@ export const travelRouter = createTRPCRouter({
       if (user.sector === input.sector) {
         return errorResponse("You are already in that sector");
       }
-      const readiness = prepareActionReadiness(user, settings);
+      const readiness = prepareActionReadiness(user, settings, undefined, {
+        preventAutoWake: input.preventAutoWake,
+      });
       if (readiness.error) return errorResponse(readiness.error);
       user = readiness.user;
       if (!canEnterWarCamp(warCampEntry, user, input.sector))
@@ -830,6 +837,8 @@ export const travelRouter = createTRPCRouter({
         );
       } else {
         const latest = await fetchUser(ctx.drizzle, ctx.userId);
+        if (input.preventAutoWake && latest.status === "ASLEEP" && latest.autoWakeUp)
+          return errorResponse(WAKE_CONFIRMATION_REQUIRED);
         if (latest.status !== "AWAKE") {
           return errorResponse(`Status is: ${latest.status.toLowerCase()}`);
         } else if (latest.sector !== departureSector) {

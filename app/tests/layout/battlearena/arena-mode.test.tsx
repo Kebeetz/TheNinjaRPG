@@ -168,7 +168,7 @@ it("keeps the tutorial fight action available for automatic waking", () => {
 
 it("leaves the player asleep on cancel and starts the chosen fight once on confirmation", async () => {
   status = "ASLEEP";
-  vi.spyOn(sleep, "useArenaWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
+  vi.spyOn(sleep, "useWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
   render(<ArenaMode aiId="ai-1" setAiId={vi.fn()} />);
   const fight = screen.getByRole("button", { name: "Fight Yama" });
   fight.focus();
@@ -197,7 +197,7 @@ it.each(["rejected", "transport error"] as const)(
   "returns focus to retry after a confirmed start ends with %s",
   async (failure) => {
     status = "ASLEEP";
-    vi.spyOn(sleep, "useArenaWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
+    vi.spyOn(sleep, "useWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
     let isPending = false;
     let callbacks!: {
       onSuccess: (result: { success: false; message: string }) => Promise<void>;
@@ -242,7 +242,7 @@ it.each([true, false])(
   "prevents an unconfirmed wake if an awake profile goes stale with auto-wake %s",
   (preference) => {
     autoWakeUp = preference;
-    vi.spyOn(sleep, "useArenaWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
+    vi.spyOn(sleep, "useWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
     render(<ArenaMode aiId="ai-1" setAiId={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Fight Yama" }));
     expect(screen.queryByRole("dialog")).toBeNull();

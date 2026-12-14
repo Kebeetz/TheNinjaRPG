@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { api } from "@/app/_trpc/client";
-import { useArenaWakeConfirmationSetting } from "@/hooks/sleep";
+import { useWakeConfirmationSetting } from "@/hooks/sleep";
 import { SettingsToggle } from "@/layout/GameSettings";
 import { showMutationToast } from "@/libs/toast";
 import { useRequiredUserDataSelector } from "@/utils/UserContext";
 
 /** Persist how awake-only actions handle a sleeping character. */
 export const ActionSettings = () => {
-  const [confirmArenaWake, setConfirmArenaWake] = useArenaWakeConfirmationSetting();
+  const [confirmWake, setConfirmWake] = useWakeConfirmationSetting();
   const { data: user, actionPreferences } = useRequiredUserDataSelector((u) => ({
     autoWakeUp: u.autoWakeUp,
   }));
@@ -43,11 +43,11 @@ export const ActionSettings = () => {
       />
       <SettingsToggle
         compact
-        label="Confirm waking in the Arena"
-        description="(this browser)"
-        checked={confirmArenaWake}
+        label="Confirm before waking"
+        description="Arena, cross-sector travel and Quick PvP · This browser"
+        checked={confirmWake && user?.autoWakeUp !== false}
         disabled={isPending || user?.autoWakeUp === false}
-        onCheckedChange={setConfirmArenaWake}
+        onCheckedChange={setConfirmWake}
       />
       {isPending && (
         <p role="status" className="text-muted-foreground pt-1 text-sm">

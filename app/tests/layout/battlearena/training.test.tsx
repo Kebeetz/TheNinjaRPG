@@ -119,7 +119,7 @@ it("waits for wake confirmation before starting and saving the prepared training
   mockUserContextValue({
     data: { userId: "me", status: "ASLEEP", autoWakeUp: true, strength: 2500 },
   });
-  vi.spyOn(sleep, "useArenaWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
+  vi.spyOn(sleep, "useWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
   const setStatDistribution = vi.fn();
   render(
     <TrainingMode
@@ -145,7 +145,7 @@ it("returns focus to training after a confirmed request fails", async () => {
   mockUserContextValue({
     data: { userId: "me", status: "ASLEEP", autoWakeUp: true, strength: 2500 },
   });
-  vi.spyOn(sleep, "useArenaWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
+  vi.spyOn(sleep, "useWakeConfirmationSetting").mockReturnValue([true, vi.fn()]);
   let isPending = false;
   let callbacks!: { onError: (error: Error) => void };
   mutate.mockImplementation(() => {

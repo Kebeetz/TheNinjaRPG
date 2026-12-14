@@ -77,8 +77,8 @@ import {
   type WarCamp,
 } from "@/drizzle/schema";
 import {
-  ARENA_WAKE_CONFIRMATION_REQUIRED,
   actionStatusMessage,
+  WAKE_CONFIRMATION_REQUIRED,
 } from "@/libs/actionReadiness";
 import { getActivityBonuses } from "@/libs/activityBonuses";
 import { getReskinnedBloodline } from "@/libs/bloodline";
@@ -1277,7 +1277,11 @@ export const combatRouter = createTRPCRouter({
       ]);
       if (!stored) return errorResponse("Attacking user not found");
       if (input.preventAutoWake && stored.status === "ASLEEP")
-        return errorResponse(ARENA_WAKE_CONFIRMATION_REQUIRED);
+        return errorResponse(
+          stored.autoWakeUp
+            ? WAKE_CONFIRMATION_REQUIRED
+            : actionStatusMessage(stored.status),
+        );
       const { user, requiresUserRefresh } = await settleBattleGuardMembership(
         ctx.drizzle,
         stored,
@@ -2930,13 +2934,13 @@ export const initiateBattle = async (
     actionActorId && [...userIds, ...targetIds].includes(actionActorId)
       ? fetchedUsers.find((user) => user.userId === actionActorId && !user.isAi)
       : undefined;
-  if (info.preventAutoWake && actionActor?.status === "ASLEEP")
-    return errorResponse(ARENA_WAKE_CONFIRMATION_REQUIRED);
   const actionReadiness =
     actionActor && ["AWAKE", "ASLEEP", "HOSPITALIZED"].includes(actionActor.status)
       ? prepareActionReadiness(
           { ...actionActor, maxEnergy: calcMaxEnergy(actionActor) },
           settings,
+          undefined,
+          { preventAutoWake: info.preventAutoWake },
         )
       : undefined;
   if (actionReadiness?.error) return errorResponse(actionReadiness.error);

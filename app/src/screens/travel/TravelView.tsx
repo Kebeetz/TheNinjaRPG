@@ -166,6 +166,7 @@ export function TravelView({
     quickTravelForm,
     quickTravelSector,
     isStartingTravel,
+    requiresWakeConfirmation,
     finishGlobalMove,
     isFinishingTravel,
     joinVillage,
@@ -188,27 +189,68 @@ export function TravelView({
     showSector,
   } = session;
   const hasUser = !!userData;
-  // A requested trip starts as its confirmation's Travel does. A trip the control that
-  // named it already confirmed starts at once unless the player cannot set out.
+  const departureOpenerRef = useRef<HTMLElement | null>(null);
+  const quickTravelTriggerRef = useRef<HTMLButtonElement>(null);
+  const mapTabsRef = useRef<HTMLDivElement>(null);
+  const mapToggleRef = useRef<HTMLButtonElement>(null);
+  const mapViewportRef = useRef<HTMLElement>(null);
+  const getDepartureFocus = () => {
+    const opener = departureOpenerRef.current;
+    const selectedTab = mapTabsRef.current?.querySelector<HTMLButtonElement>(
+      "button[aria-current='true']",
+    );
+    return (
+      [
+        opener,
+        opener && quickTravelTriggerRef.current,
+        selectedTab,
+        mapToggleRef.current,
+        mapViewportRef.current,
+      ].find(
+        (element) =>
+          element?.isConnected && !element.closest("[hidden], [inert], :disabled"),
+      ) ?? null
+    );
+  };
+  const isWorldTravelConfirmationOpen =
+    isInteractive &&
+    showModal &&
+    !locationRequest &&
+    globe &&
+    userData &&
+    targetSector !== null;
   const canStartRequestedTravel =
     !admissionRecovery && canAttemptAwakeAction(userData) && !isStartingTravel;
-  const startRequestedTravel = () => {
+  const wakeForRequestedTravel =
+    requiresWakeConfirmation && locationRequest?.sector !== userData?.sector;
+  const startRequestedTravel = (confirmedWake = false) => {
     if (!locationRequest || !userData || !canStartRequestedTravel) return;
-    setAutoDestination(locationRequest);
-    if (locationRequest.sector !== userData.sector)
-      handleGlobalMove(locationRequest.sector);
-    setLocationRequest(null);
+    if (locationRequest.sector === userData.sector) {
+      setAutoDestination(locationRequest);
+      setLocationRequest(null);
+    } else {
+      handleGlobalMove(locationRequest.sector, confirmedWake, locationRequest);
+      if (locationRequest.confirmed) setLocationRequest(null);
+    }
   };
+  // Trusted destination links still need explicit wake consent.
   useEffect(() => {
+    if (hasLocationRequest && !isStartingTravel) departureOpenerRef.current = null;
+    if (locationRequest && showModal) setShowModal(false);
     if (!isInteractive || !locationRequest?.confirmed) return;
-    if (canStartRequestedTravel) startRequestedTravel();
+    if (canStartRequestedTravel && !wakeForRequestedTravel) startRequestedTravel();
     else setLocationRequest({ ...locationRequest, confirmed: false });
   }, [
     isInteractive,
+    isStartingTravel,
+    hasLocationRequest,
     locationRequest,
     canStartRequestedTravel,
+    wakeForRequestedTravel,
     startRequestedTravel,
     setLocationRequest,
+    showModal,
+    setShowModal,
   ]);
   // Memoized Map component to prevent re-renders during countdown updates
   const MapComponent = useMemo(() => {
@@ -228,7 +270,10 @@ export function TravelView({
           }
           routeTarget={showModal ? targetSector : null}
           journey={globeJourney}
-          onTileClick={(sector) => initiateTravelToSector(sector)}
+          onTileClick={(sector) => {
+            departureOpenerRef.current = null;
+            initiateTravelToSector(sector);
+          }}
           hexasphere={globe}
           fillViewport
         />
@@ -344,7 +389,11 @@ export function TravelView({
       priority: 0,
       node: (
         <Popover open={isQuickTravelOpen} onOpenChange={setQuickTravelOpen}>
-          <PopoverTrigger aria-label="Quick Travel" className={toolClassName}>
+          <PopoverTrigger
+            ref={quickTravelTriggerRef}
+            aria-label="Quick Travel"
+            className={toolClassName}
+          >
             <Search className="h-7 w-7 hover:text-orange-500" />
             {immersive && <span>Quick travel</span>}
           </PopoverTrigger>
@@ -366,7 +415,10 @@ export function TravelView({
                     className="h-auto justify-start py-1.5"
                     style={{ borderColor: dotColor }}
                     disabled={!canTravelTo(destination.sector)}
-                    onClick={() => initiateTravelToSector(destination.sector)}
+                    onClick={(event) => {
+                      departureOpenerRef.current = event.currentTarget;
+                      initiateTravelToSector(destination.sector);
+                    }}
                   >
                     <span
                       className="mr-2 inline-block h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-black/30 dark:ring-white/30"
@@ -417,7 +469,10 @@ export function TravelView({
                       isStartingTravel ||
                       !canAttemptAwakeAction(userData)
                     }
-                    onClick={() => setLocationRequest(pin)}
+                    onClick={(event) => {
+                      departureOpenerRef.current = event.currentTarget;
+                      setLocationRequest(pin);
+                    }}
                   >
                     <span>{pin.label}</span>
                     <span className="text-muted-foreground text-xs">
@@ -473,9 +528,16 @@ export function TravelView({
             </div>
             <Form {...quickTravelForm}>
               <form
-                onSubmit={quickTravelForm.handleSubmit((data) => {
-                  initiateTravelToSector(data.sector);
-                })}
+                onSubmit={(event) => {
+                  const opener = (event.nativeEvent as SubmitEvent).submitter;
+                  departureOpenerRef.current =
+                    opener instanceof HTMLElement
+                      ? opener
+                      : quickTravelTriggerRef.current;
+                  void quickTravelForm.handleSubmit((data) =>
+                    initiateTravelToSector(data.sector),
+                  )(event);
+                }}
                 className="flex flex-col gap-2 border-t pt-3"
               >
                 <SectorIdField control={quickTravelForm.control} />
@@ -753,21 +815,23 @@ export function TravelView({
   ];
 
   const mapTabs = (
-    <NavTabs
-      current={isGlobal ? globalLink : activeTab}
-      options={sectorLink ? [sectorLink, globalLink] : [globalLink]}
-      labels={{ [sectorLink]: "Sector" }}
-      itemClassName={(option) => (option === globalLink ? "mr-0" : "")}
-      // The open Global tab is not the next thing to press, so tutorial rings skip it.
-      itemId={(option) =>
-        option === globalLink && isGlobal ? undefined : `tutorial-${option}`
-      }
-      disabledOptions={isTraveling ? [sectorLink] : undefined}
-      setValue={setActiveTab}
-      onChange={(value) => {
-        if (value !== globalLink) setCameraFocusRevision((previous) => previous + 1);
-      }}
-    />
+    <div ref={mapTabsRef} className="contents">
+      <NavTabs
+        current={isGlobal ? globalLink : activeTab}
+        options={sectorLink ? [sectorLink, globalLink] : [globalLink]}
+        labels={{ [sectorLink]: "Sector" }}
+        itemClassName={(option) => (option === globalLink ? "mr-0" : "")}
+        // The open Global tab is not the next thing to press, so tutorial rings skip it.
+        itemId={(option) =>
+          option === globalLink && isGlobal ? undefined : `tutorial-${option}`
+        }
+        disabledOptions={isTraveling ? [sectorLink] : undefined}
+        setValue={setActiveTab}
+        onChange={(value) => {
+          if (value !== globalLink) setCameraFocusRevision((previous) => previous + 1);
+        }}
+      />
+    </div>
   );
   const mapControls = (
     <div className="flex flex-col gap-1 text-sm [&_svg]:shrink-0">
@@ -800,6 +864,7 @@ export function TravelView({
         navigation?.view &&
         createPortal(
           <button
+            ref={mapToggleRef}
             type="button"
             // Opens the globe here as the Global tab does in other layouts.
             id={isGlobal ? undefined : `tutorial-${globalLink}`}
@@ -820,6 +885,7 @@ export function TravelView({
         blocked={
           !isInteractive ||
           !!admissionRecovery ||
+          !!isWorldTravelConfirmationOpen ||
           !!locationRequest ||
           hasLocationRequest
         }
@@ -831,9 +897,30 @@ export function TravelView({
           title="Auto Travel"
           isOpen={true}
           setIsOpen={() => setLocationRequest(null)}
-          proceed_label="Travel"
+          getReturnFocus={getDepartureFocus}
+          proceed_label={wakeForRequestedTravel ? "Wake up and travel" : "Travel"}
+          footerClassName={
+            wakeForRequestedTravel
+              ? "[&>:is(button,a)]:min-h-[44px] sm:[&>:is(button,a)]:min-h-[44px]"
+              : undefined
+          }
+          proceed_loading_label="Preparing to travel"
           proceedDisabled={!canStartRequestedTravel}
-          onAccept={startRequestedTravel}
+          isLoading={isStartingTravel}
+          keepOpenOnAccept
+          onAccept={() => startRequestedTravel(wakeForRequestedTravel)}
+          closeButton={!wakeForRequestedTravel}
+          footerExtra={
+            wakeForRequestedTravel && (
+              <Button
+                variant="outline"
+                disabled={isStartingTravel}
+                onClick={() => setLocationRequest(null)}
+              >
+                Stay asleep
+              </Button>
+            )
+          }
         >
           Travel to {describeSector(locationRequest.sector)}
           {locationRequest.longitude !== undefined &&
@@ -847,6 +934,9 @@ export function TravelView({
               ? "You will walk to the destination after arriving in its sector."
               : "You will travel to the destination sector."}
           </p>
+          {wakeForRequestedTravel && (
+            <p>You’re asleep. Traveling now will end your rest.</p>
+          )}
           {locationRequest.sector === MAP_WAR_TORN_BATTLEGROUND_SECTOR && (
             <p className="text-red-600">Free-for-all PvP; sleeping is disabled.</p>
           )}
@@ -875,7 +965,10 @@ export function TravelView({
         }
       >
         {/* The countdown needs a viewport even while the destination scene is loading. */}
-        <div
+        <section
+          ref={mapViewportRef}
+          tabIndex={-1}
+          aria-label="Travel map"
           data-spotlight-scene=""
           data-travel-viewport={immersive ? "" : undefined}
           className={userData.travelFinishAt ? "relative min-h-80" : "relative"}
@@ -914,35 +1007,56 @@ export function TravelView({
             !mapError &&
             userData.status !== "TRAVEL" &&
             (!showSector || !SectorComponent) && <SectorLoadingPlaceholder />}
-          {isInteractive && showModal && globe && userData && targetSector !== null && (
+          {isWorldTravelConfirmationOpen && (
             <Modal
               id="tutorial-global-travel"
               title="World Travel"
               isOpen={showModal}
               setIsOpen={setShowModal}
-              proceed_label={!isStartingTravel ? "Travel" : undefined}
+              getReturnFocus={getDepartureFocus}
+              proceed_label={requiresWakeConfirmation ? "Wake up and travel" : "Travel"}
+              footerClassName={
+                requiresWakeConfirmation
+                  ? "[&>:is(button,a)]:min-h-[44px] sm:[&>:is(button,a)]:min-h-[44px]"
+                  : undefined
+              }
+              proceed_loading_label="Preparing to travel"
+              proceedDisabled={!canTravelTo(targetSector)}
+              isLoading={isStartingTravel}
               keepOpenOnAccept
-              onAccept={() => handleGlobalMove(targetSector)}
+              onAccept={() => handleGlobalMove(targetSector, requiresWakeConfirmation)}
+              closeButton={!requiresWakeConfirmation}
+              footerExtra={
+                requiresWakeConfirmation && (
+                  <Button
+                    variant="outline"
+                    disabled={isStartingTravel}
+                    onClick={() => setShowModal(false)}
+                  >
+                    Stay asleep
+                  </Button>
+                )
+              }
             >
-              {isStartingTravel && <Loader explanation="Preparing to Travel" />}
-              {!isStartingTravel && (
-                <div>
-                  You are about to move from {describeSector(userData.sector)} to{" "}
-                  {describeSector(targetSector)}.{" "}
-                  <p className="py-2">
-                    {describeGlobalTravelTime(
-                      calcGlobalTravelTime(userData.sector, targetSector, globe),
-                    )}
-                  </p>
-                  {targetSector === MAP_WAR_TORN_BATTLEGROUND_SECTOR && (
-                    <p className="mb-2 rounded-md border border-red-600/40 bg-red-600/10 p-2 text-red-700 text-sm dark:text-red-400">
-                      Warning: this is a free-for-all PvP zone. Anyone can attack you
-                      regardless of village or XP bracket, and you cannot sleep there.
-                    </p>
+              <div>
+                You are about to move from {describeSector(userData.sector)} to{" "}
+                {describeSector(targetSector)}.{" "}
+                <p className="py-2">
+                  {describeGlobalTravelTime(
+                    calcGlobalTravelTime(userData.sector, targetSector, globe),
                   )}
-                  Do you confirm?
-                </div>
-              )}
+                </p>
+                {targetSector === MAP_WAR_TORN_BATTLEGROUND_SECTOR && (
+                  <p className="mb-2 rounded-md border border-red-600/40 bg-red-600/10 p-2 text-red-700 text-sm dark:text-red-400">
+                    Warning: this is a free-for-all PvP zone. Anyone can attack you
+                    regardless of village or XP bracket, and you cannot sleep there.
+                  </p>
+                )}
+                {!requiresWakeConfirmation && "Do you confirm?"}
+                {requiresWakeConfirmation && (
+                  <p>You’re asleep. Traveling now will end your rest.</p>
+                )}
+              </div>
             </Modal>
           )}
           {travelState?.travelFinishAt && (
@@ -960,7 +1074,7 @@ export function TravelView({
               isSyncing={isRetryingAdmission}
             />
           )}
-        </div>
+        </section>
       </ContentBox>
       {!immersive && showSector && (
         <div className="flex flex-wrap items-center gap-2 p-1">

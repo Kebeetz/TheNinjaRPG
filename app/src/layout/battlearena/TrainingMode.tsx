@@ -19,9 +19,9 @@ import { TRAINING_ARENA_DUMMY_ID } from "@/drizzle/constants";
 import { useAutoCombatSetting } from "@/hooks/combat";
 import { useSleepToggle } from "@/hooks/sleep";
 import { useStartArenaBattle } from "@/hooks/useStartArenaBattle";
-import { ArenaWakeConfirmation } from "@/layout/battlearena/ArenaWakeConfirmation";
 import { BattleSetupPanel } from "@/layout/battlearena/BattleSetupPanel";
 import Loader from "@/layout/Loader";
+import { WakeConfirmation } from "@/layout/WakeConfirmation";
 import {
   type DummyPreset,
   dummyPresetValues,
@@ -139,7 +139,7 @@ export function TrainingMode({
 
   return (
     <div className="flex flex-col gap-3 @min-[600px]:flex-row">
-      <ArenaWakeConfirmation
+      <WakeConfirmation
         {...wakeConfirmation}
         isPending={isAttacking}
         action="start training"

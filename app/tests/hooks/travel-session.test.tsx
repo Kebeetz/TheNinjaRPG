@@ -11,6 +11,7 @@ import * as tutorial from "@/hooks/tutorial";
 import * as items from "@/hooks/useItemActions";
 import * as sectorCache from "@/hooks/useSectorCacheUpdate";
 import { useTravelSession } from "@/hooks/useTravelSession";
+import { WAKE_CONFIRMATION_REQUIRED } from "@/libs/actionReadiness";
 import { packSectorMap } from "@/libs/sector-map/packing";
 import type { GlobalMapData } from "@/libs/sector-map/world-types";
 import * as toast from "@/libs/toast";
@@ -256,6 +257,68 @@ describe("travel session ownership", () => {
     expect(user).toMatchObject({ status: "AWAKE", travelFinishAt: null, sector: 1 });
     expect(completeTutorialAction).not.toHaveBeenCalled();
   });
+
+  it("guards a stale awake departure and restores the requested destination for wake consent", async () => {
+    localStorage.setItem("arenaConfirmWake", "true");
+    const destination = { sector: 2, longitude: 7, latitude: 8, confirmed: true };
+    const start = vi
+      .fn()
+      .mockReturnValueOnce({ success: false, message: WAKE_CONFIRMATION_REQUIRED })
+      .mockReturnValueOnce(admission());
+    const test = setup((path, input) => {
+      if (path === "travel.startGlobalMove") return start(input);
+      throw new Error(path);
+    });
+    refreshUser.mockImplementationOnce(async () => {
+      user = { ...user!, status: "ASLEEP", autoWakeUp: true };
+      return true;
+    });
+    await ready(test);
+    act(() => test.result.current.handleGlobalMove(2, false, destination));
+    await waitFor(() => expect(test.result.current.isStartingTravel).toBe(false));
+    expect(start).toHaveBeenCalledWith({ sector: 2, preventAutoWake: true });
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+    expect(test.result.current.locationRequest).toEqual({
+      ...destination,
+      confirmed: false,
+    });
+    expect(test.result.current.requiresWakeConfirmation).toBe(true);
+
+    act(() => test.result.current.handleGlobalMove(2));
+    expect(start).toHaveBeenCalledTimes(1);
+    act(() => {
+      test.result.current.handleGlobalMove(2, true, destination);
+      test.result.current.handleGlobalMove(2, true, destination);
+    });
+    await waitFor(() => expect(test.result.current.isStartingTravel).toBe(false));
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenLastCalledWith({ sector: 2 });
+  });
+
+  it.each(["rejected", "transport error"])(
+    "retains an accepted wake confirmation and its destination when travel is %s",
+    async (outcome) => {
+      user = { ...user!, status: "ASLEEP", autoWakeUp: true };
+      localStorage.setItem("arenaConfirmWake", "true");
+      const request = { sector: 2, longitude: 7, latitude: 8 };
+      const pending = deferred<{ success: boolean; message: string }>();
+      const test = setup(() => pending.promise);
+      await ready(test);
+      act(() => test.result.current.setLocationRequest(request));
+      act(() => test.result.current.handleGlobalMove(2, true, request));
+      await waitFor(() => expect(user?.status).toBe("TRAVEL"));
+      expect(test.result.current.isStartingTravel).toBe(true);
+      expect(test.result.current.requiresWakeConfirmation).toBe(true);
+
+      if (outcome === "rejected")
+        pending.resolve({ success: false, message: "Try again" });
+      else pending.reject(new Error("Try again"));
+      await waitFor(() => expect(test.result.current.isStartingTravel).toBe(false));
+      expect(user?.status).toBe("ASLEEP");
+      expect(test.result.current.locationRequest).toBe(request);
+      expect(announce).toHaveBeenCalledWith({ success: false, message: "Try again" });
+    },
+  );
 
   it("keeps confirmed travel recoverable when profile reconciliation fails", async () => {
     const test = setup(() => admission());

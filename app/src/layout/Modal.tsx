@@ -77,6 +77,8 @@ interface ModalProps {
   dismissOnInteractOutside?: boolean;
   /** Restore focus to a mounted caller control when opened without a Radix DialogTrigger. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
+  /** Resolve the active focus target at dismissal when the opener can become unavailable. */
+  getReturnFocus?: () => HTMLElement | null;
   /**
    * Footer Close button (default true). Content dialogs without a confirmation or
    * `onClose` can drop it; the header close button, Escape and an outside click still
@@ -206,10 +208,10 @@ export const Modal: React.FC<ModalProps> = (props) => {
         )}
         aria-busy={props.isLoading}
         onCloseAutoFocus={(event) => {
-          // Override Radix's trigger focus only while the caller's target is still mounted.
-          if (returnFocusRef?.current?.isConnected) {
+          const target = props.getReturnFocus?.() ?? returnFocusRef?.current;
+          if (target?.isConnected) {
             event.preventDefault();
-            returnFocusRef.current.focus();
+            target.focus();
           }
         }}
         onEscapeKeyDown={(event) => {

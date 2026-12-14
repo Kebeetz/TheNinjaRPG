@@ -12,6 +12,7 @@ import {
   AUTO_CHECKOUT_MESSAGE,
   AUTO_WAKE_MESSAGE,
   actionStatusMessage,
+  WAKE_CONFIRMATION_REQUIRED,
 } from "@/libs/actionReadiness";
 import { calcHealCost, calcHealFinish } from "@/libs/hospital";
 import { petExperienceGainSql } from "@/libs/pets/experience";
@@ -62,12 +63,13 @@ export type ActionReadiness<T extends UserData = UserData> = ActionReadinessWrit
  * `allowAsleep` lets an action that does not need the player awake (opening a Kessen card
  * pack) run while ASLEEP: the actor stays asleep, nothing is settled, and the claim still
  * guards on the ASLEEP status it read.
+ * `preventAutoWake` rejects an unconfirmed action before it can commit a wake.
  */
 export const prepareActionReadiness = <T extends UserData>(
   initial: T,
   settings: GameSetting[],
   now = new Date(),
-  options: { allowAsleep?: boolean } = {},
+  options: { allowAsleep?: boolean; preventAutoWake?: boolean } = {},
 ): ActionReadiness<T> => {
   const related = initial as T &
     Parameters<typeof calcActiveUserRegen>[0] & {
@@ -113,6 +115,8 @@ export const prepareActionReadiness = <T extends UserData>(
       }) <= now);
   if ((!wakes && !checksOut) || initial.battleId)
     return { ...unchanged, error: actionStatusMessage(initial.status) };
+  if (wakes && options.preventAutoWake)
+    return { ...unchanged, error: WAKE_CONFIRMATION_REQUIRED };
 
   const regeneration =
     related.regenerationWithoutTimedBuffs ??

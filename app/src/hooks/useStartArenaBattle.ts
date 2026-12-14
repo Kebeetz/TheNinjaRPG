@@ -3,9 +3,9 @@ import type { RouterInputs, RouterOutputs } from "@/app/_trpc/client";
 import { api } from "@/app/_trpc/client";
 import { useCombatEntry } from "@/hooks/combatEntry";
 import { useNavigationRouter as useRouter } from "@/hooks/navigation";
-import { useArenaWakeConfirmationSetting } from "@/hooks/sleep";
+import { useWakeConfirmationSetting } from "@/hooks/sleep";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
-import { ARENA_WAKE_CONFIRMATION_REQUIRED } from "@/libs/actionReadiness";
+import { WAKE_CONFIRMATION_REQUIRED } from "@/libs/actionReadiness";
 import { showMutationToast } from "@/libs/toast";
 import { pushToCombat } from "@/utils/routing";
 import { useRequiredUserDataSelector } from "@/utils/UserContext";
@@ -28,7 +28,7 @@ export const useStartArenaBattle = (
     status: user.status,
     autoWakeUp: user.autoWakeUp,
   }));
-  const [confirmWake] = useArenaWakeConfirmationSetting();
+  const [confirmWake] = useWakeConfirmationSetting();
   const router = useRouter();
   const flight = useSingleFlight();
   const wakePrompt = useSingleFlight<PendingArenaStart>();
@@ -59,7 +59,7 @@ export const useStartArenaBattle = (
         if (result.userRecovery) await updateUser(result, { revision, refetch: false });
         flight.release();
         showMutationToast(result);
-        if (result.message === ARENA_WAKE_CONFIRMATION_REQUIRED) void refreshUser();
+        if (result.message === WAKE_CONFIRMATION_REQUIRED) void refreshUser();
       }
     },
     onError: (error) => {
