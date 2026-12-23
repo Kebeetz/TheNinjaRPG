@@ -1,74 +1,42 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  Check,
-  ChefHat,
   ChevronDown,
-  CircleAlert,
   Coins,
-  Diamond,
-  FlaskConical,
-  Gem,
   Gift,
   Layers,
-  LayoutGrid,
-  MousePointer2,
-  Package,
   Search,
-  Shield,
   ShoppingBag,
-  Sofa,
-  Sparkles,
-  Sword,
-  Tag,
   TriangleAlert,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import type { MouseEventHandler, ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import type { RouterOutputs } from "@/app/_trpc/client";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getPurchasedAllowances } from "@/deltas/item";
 import {
-  ItemTypes,
   KESSEN_CARD_SELL_VALUES,
   KESSEN_COPY_LIMITS,
   KESSEN_PACK_NORMAL_SLOTS,
-  TUTORIAL_ITEM_ID,
 } from "@/drizzle/constants";
 import type { Item, ItemType } from "@/drizzle/schema";
 import { useKessenHubCache } from "@/hooks/kessen/useKessenHubCache";
-import { useTutorialStep } from "@/hooks/tutorial";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useMutationFeedback } from "@/hooks/useMutationFeedback";
-import ContentBox from "@/layout/ContentBox";
 import ContentImage from "@/layout/ContentImage";
 import { FeedbackAlert } from "@/layout/FeedbackAlert";
 import Image from "@/layout/Image";
-import {
-  getShopFilter,
-  ItemShopFiltering,
-  useShopFiltering,
-} from "@/layout/ItemShopFiltering";
 import { KessenPackRules } from "@/layout/ItemWithEffects";
 import { itemCardDisplay } from "@/layout/items/cardDisplay";
 import { WaxSealGlyph } from "@/layout/kessen/glyphs";
 import { kessenPackArt, kessenRenditionWidth } from "@/layout/kessen/kessenArt";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
-import { BuyWindow } from "@/layout/shop/BuyWindow";
-import { MobileShop } from "@/layout/shop/MobileShop";
-import { isKessenGood } from "@/libs/kessen/cardSale";
+import { ShopCatalog } from "@/layout/shop/ShopCatalog";
 import { KESSEN_FACTION_NAMES, kessenVillagePackFaction } from "@/libs/kessen/packs";
 import { useInfinitePagination } from "@/libs/pagination";
 import { cn } from "@/libs/shadui";
@@ -76,20 +44,16 @@ import type { ShopPrice } from "@/libs/shop";
 import {
   canAffordShopPrice,
   getMaxItemShopPurchaseQuantity,
-  getShopDiscounts,
   getShopStackPrice,
   isItemAvailableInStore,
   missingForPrices,
   shopCurrencyName,
-  shopItemDiscountFactor,
   shopItemPrices,
 } from "@/libs/shop";
 import { showMutationToast } from "@/libs/toast";
-import { isTutorialItemBuyStep, isTutorialPageMatch } from "@/libs/tutorial";
 import type { UserWithRelations } from "@/routers/profile";
 import { parseHtml } from "@/utils/parse";
-import { useAwake, usePublicPathname } from "@/utils/routing";
-import { humanizeConstant } from "@/utils/string";
+import { useAwake } from "@/utils/routing";
 import { useUserInfo } from "@/utils/UserContext";
 import type { KessenFaction } from "@/validators/itemCard";
 
@@ -100,48 +64,29 @@ const CardFace = dynamic(
 );
 
 /**
- * Mount only the active shop layout so hidden catalogs do not issue queries. The Card
- * Master stall has one layout of its own for every screen size.
+ * A shop in the item look on every screen size. The Card Master's stall sells card packs and
+ * singles and keeps its own Card Hall look.
  */
-const Shop: React.FC<ShopProps> = (props) => {
-  const isMobile = useMediaQuery("(max-width: 599px)");
-  const [isReady, setIsReady] = useState(false);
-  useEffect(() => setIsReady(true), []);
-  if (!isReady) return <Loader explanation="Loading shop" />;
-  return isMobile && !props.cardStall ? (
-    <MobileShop {...props} />
-  ) : (
-    <DesktopShop {...props} />
-  );
-};
+const Shop: React.FC<ShopProps> = (props) =>
+  props.cardStall ? <CardStall {...props} /> : <ShopCatalog {...props} />;
 
-const DesktopShop: React.FC<ShopProps> = (props) => {
+export default Shop;
+
+/** The Card Master: packs and single cards at listed prices, with their purchase limits. */
+const CardStall: React.FC<ShopProps> = (props) => {
   const saveFeedback = useMutationFeedback();
-  const { userData, defaultType, minCost, minRepsCost, minSeichiSilverCost, catalog } =
-    props;
+  const { userData, defaultType, minCost, catalog } = props;
 
-  // The Card Master stall sits under its own heading: one line of copy, card wording and
-  // text no smaller than the stall's 12 px body size.
-  const cardStall = !!props.cardStall;
   // Owned copies tell a single that fills the deck limit from one that would be surplus.
-  const kessenHub = api.kessen.getHub.useQuery(undefined, {
-    enabled: cardStall,
-    staleTime: 60_000,
-  });
+  const kessenHub = api.kessen.getHub.useQuery(undefined, { staleTime: 60_000 });
+  const [itemType, setItemType] = useState(defaultType);
+  const [name, setName] = useState("");
+  const searchedName = useDebouncedValue(name);
   const [stallFaction, setStallFaction] = useState<KessenFaction | "ALL">("ALL");
   const [hideMaxed, setHideMaxed] = useState(false);
-  const silverCopy = SILVER_COPY[catalog?.silverLabel ?? "seichi"];
-
   const [item, setItem] = useState<Item | undefined>(undefined);
-  // The tile that opened the buy window takes the focus back when it closes.
-  const openerRef = useRef<HTMLButtonElement | null>(null);
   const [lastElement, setLastElement] = useState<HTMLDivElement | null>(null);
-  const filteringState = useShopFiltering(defaultType);
   const isAwake = useAwake(userData, { onUnavailable: props.onBack });
-  const itemTypeTabOptions = useMemo(
-    () => (props.restrictTypes?.length ? props.restrictTypes : GENERAL_SHOP_ITEM_TYPES),
-    [props.restrictTypes],
-  );
 
   const {
     data: items,
@@ -151,14 +96,13 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
   } = api.item.getAll.useInfiniteQuery(
     {
       minCost,
-      minRepsCost,
-      minSeichiSilverCost,
       eventItems: props.eventItems,
-      ...getShopFilter(filteringState),
+      itemType,
+      name: searchedName || undefined,
       onlyInShop: true,
-      kessenGoods: props.cardStall ? "only" : "exclude",
+      kessenGoods: "only",
       excludeExpiredFromStore: true,
-      limit: SHOP_CATALOG_PAGE_SIZE,
+      limit: STALL_PAGE_SIZE,
       hidden: false,
       maxLevel: userData.level,
     },
@@ -169,37 +113,13 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
     },
   );
   useInfinitePagination({ fetchNextPage, hasNextPage, lastElement });
-  const allItems = items?.pages
-    .flatMap((page) => page.data)
-    .filter((row) => isItemAvailableInStore(row.expireFromStoreAt));
-
-  const pathname = usePublicPathname();
-  const { currentStep, completeTutorialAction } = useTutorialStep();
-  // Only the item-shop screen opts into its logical tutorial page when hosted elsewhere.
-  // Other catalogs match the route so they cannot advance the item-shop lesson.
-  const isItemBuyStep =
-    isTutorialItemBuyStep(currentStep) &&
-    isTutorialPageMatch(currentStep?.page, props.tutorialPage ?? pathname);
-
-  const { data: tutorialItem } = api.item.get.useQuery(
-    { id: TUTORIAL_ITEM_ID },
-    { enabled: isItemBuyStep },
+  const catalogItems = (items?.pages.flatMap((page) => page.data) ?? []).filter((row) =>
+    isItemAvailableInStore(row.expireFromStoreAt),
   );
-
-  const catalogItems = [...(allItems ?? [])];
-  if (isItemBuyStep && tutorialItem) {
-    const pinnedIdx = catalogItems.findIndex((row) => row.id === TUTORIAL_ITEM_ID);
-    if (pinnedIdx === -1) {
-      catalogItems.unshift(tutorialItem);
-    } else if (pinnedIdx > 0) {
-      const [pinned] = catalogItems.splice(pinnedIdx, 1);
-      if (pinned) catalogItems.unshift(pinned);
-    }
-  }
 
   // The stall's limited listings read their allowances in one batch per loaded catalog.
   const stallAllowanceKey = {
-    ids: cardStall ? catalogItems.filter(hasPurchaseLimit).map((row) => row.id) : [],
+    ids: catalogItems.filter(hasPurchaseLimit).map((row) => row.id),
   };
   const stallAllowances = api.item.getPurchaseAllowances.useQuery(stallAllowanceKey, {
     enabled: stallAllowanceKey.ids.length > 0,
@@ -207,39 +127,22 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
     placeholderData: (previous) => previous,
   });
 
-  const handlePurchased = (result: RouterOutputs["item"]["buy"], itemId: string) => {
-    saveFeedback.report(result);
-    setItem(undefined);
-    if (isItemBuyStep && itemId === TUTORIAL_ITEM_ID)
-      void completeTutorialAction("buyItem");
-  };
-
-  // Kessen goods keep their listed prices: discounts would undercut the packs' ryo sink.
-  const discountsFor = (row: Item | undefined) =>
-    props.cardStall || (row && isKessenGood(row))
-      ? []
-      : getShopDiscounts(userData, userData.village?.structures, row);
-  const discounts = discountsFor(item);
-
-  const catalogSearchId = catalog?.searchId ?? "shop-catalog-search";
-  const catalogListDomId =
-    catalog?.listId === false
-      ? undefined
-      : (catalog?.listId ?? (props.eventItems ? undefined : "tutorial-itemshop"));
+  const searchId = catalog?.searchId ?? "shop-catalog-search";
+  const tabs = STALL_TABS.filter(
+    ({ type }) => !props.restrictTypes || props.restrictTypes.includes(type),
+  );
 
   /** Owned and deck-limit copies of a single card; null for packs or before the hub loads. */
   const copiesOf = (row: Item) =>
-    cardStall && row.itemType === "CARD" && kessenHub.data
+    row.itemType === "CARD" && kessenHub.data
       ? {
           owned: kessenHub.data.owned[row.id] ?? 0,
           max: KESSEN_COPY_LIMITS[row.rarity],
         }
       : null;
 
-  const selectedItemType = filteringState.itemType as ItemType;
-  const tabLabels = cardStall ? CARD_STALL_TAB_LABEL : SHOP_ITEM_TYPE_TAB_LABEL;
   // The Card Master's singles can be narrowed to one faction.
-  const isStallCards = cardStall && selectedItemType === "CARD";
+  const isStallCards = itemType === "CARD";
   const stallFactions = isStallCards
     ? [
         ...new Set(
@@ -255,153 +158,65 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
         return !copies || copies.owned < copies.max;
       })
     : catalogItems;
-  const tabHint = (cardStall ? CARD_STALL_TAB_HINT : SHOP_ITEM_TYPE_TAB_HINT)[
-    selectedItemType
-  ];
 
   if (!isAwake) return <Loader explanation="Redirecting because not awake" />;
 
-  const purchaseWindow =
-    item &&
-    (cardStall ? (
-      <StallPurchaseModal
-        key={item.id}
-        item={item}
-        copies={copiesOf(item)}
-        userData={userData}
-        allowanceKey={stallAllowanceKey}
-        onClose={() => setItem(undefined)}
-        onPurchased={handlePurchased}
-      />
-    ) : (
-      <BuyWindow
-        key={item.id}
-        item={item}
-        userData={userData}
-        ryoFactor={shopItemDiscountFactor(discounts)}
-        discounts={discounts}
-        silverName={silverCopy.purchase}
-        silverRoutes={catalog?.silverRoutes}
-        isStarterPurchase={isItemBuyStep && item.id === TUTORIAL_ITEM_ID}
-        returnFocusRef={openerRef}
-        onClose={() => setItem(undefined)}
-        onPurchased={handlePurchased}
-      />
-    ));
-
-  const selectRow = (row: Item, opener: HTMLButtonElement) => {
-    openerRef.current = opener;
-    setItem(item?.id === row.id ? undefined : row);
-  };
-
-  /** Close item inspection when either category control changes the catalog. */
-  const selectCategory = (value: string) => {
-    filteringState.setItemType(value as ItemType);
-    setItem(undefined);
-  };
-
-  const catalogBody = (
-    <>
-      {props.image && (
-        <Image
-          alt="page-image"
-          src={props.image}
-          width={512}
-          height={195}
-          className="w-full"
-          priority={true}
-        />
-      )}
-
+  return (
+    <section
+      aria-label={props.title ?? "Card Master"}
+      // The stall wears the Card Hall's lacquer and gold.
+      className={STALL.surface}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        {props.subtitle && (
+          <p className="text-muted-foreground min-w-0 flex-1">{props.subtitle}</p>
+        )}
+        {catalog?.headerExtra}
+      </div>
+      {saveFeedback.feedback && <FeedbackAlert feedback={saveFeedback.feedback} />}
       <Tabs
-        value={selectedItemType}
-        onValueChange={selectCategory}
-        className={cardStall ? "contents" : "@container/shop"}
+        value={itemType}
+        onValueChange={(value) => {
+          setItemType(value as ItemType);
+          setItem(undefined);
+        }}
+        className="contents"
       >
-        <div
-          className={
-            cardStall ? "border-border border-b px-2 py-3 md:px-6 md:py-4" : "px-3 pt-3"
-          }
-        >
-          {!cardStall && (
-            <div className="flex items-center gap-3 @xl/shop:hidden">
-              <Label htmlFor={`${catalogSearchId}-category`}>Category</Label>
-              <Select value={selectedItemType} onValueChange={selectCategory}>
-                <SelectTrigger
-                  id={`${catalogSearchId}-category`}
-                  className="min-w-0 flex-1 pointer-coarse:h-[44px]"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {itemTypeTabOptions.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {tabLabels[type]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {/* The classic centre column is about 650px: its categories wrap at panel width. */}
-          <TabsList
-            className={
-              cardStall ? STALL.tabList : "hidden @xl/shop:flex @xl/shop:justify-start"
-            }
-            aria-label="Item category"
-          >
-            {itemTypeTabOptions.map((type) => (
+        <div className="border-border border-b px-2 py-3 md:px-6 md:py-4">
+          <TabsList className={STALL.tabList} aria-label="Item category">
+            {tabs.map(({ type, label, icon: Icon }) => (
               <TabsTrigger
                 key={type}
                 value={type}
-                className={
-                  cardStall
-                    ? cn(
-                        STALL.tab,
-                        selectedItemType === type ? STALL.tabActive : STALL.tabIdle,
-                      )
-                    : "gap-1.5 px-2.5 py-2 text-sm"
-                }
+                className={cn(
+                  STALL.tab,
+                  itemType === type ? STALL.tabActive : STALL.tabIdle,
+                )}
               >
-                {categoryTabIcon(type, cardStall)}
-                {tabLabels[type]}
+                <Icon className="h-4 w-4 shrink-0 opacity-90" aria-hidden />
+                {label}
               </TabsTrigger>
             ))}
           </TabsList>
-          {cardStall && (
-            <p className="text-muted-foreground text-center text-base leading-relaxed text-balance">
-              {tabHint}
-            </p>
-          )}
+          <p className="text-muted-foreground text-center text-base leading-relaxed text-balance">
+            {tabs.find(({ type }) => type === itemType)?.hint}
+          </p>
         </div>
 
-        <div
-          className={cn(
-            "border-b px-3 py-3",
-            cardStall ? "border-border" : "border-border/30",
-          )}
-        >
+        <div className="border-border border-b px-3 py-3">
           <div className="mx-auto flex max-w-5xl flex-wrap items-end gap-2">
-            <div className={cn("min-w-0 flex-1", cardStall && "basis-full")}>
-              <Label
-                htmlFor={catalogSearchId}
-                className={cardStall ? "text-muted-foreground text-base" : "sr-only"}
-              >
-                {cardStall ? "Search the stall" : "Search catalog"}
+            <div className="min-w-0 flex-1 basis-full">
+              <Label htmlFor={searchId} className="text-muted-foreground text-base">
+                Search the stall
               </Label>
-              <div className={cardStall ? "relative mt-1" : "relative"}>
+              <div className="relative mt-1">
                 <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  id={catalogSearchId}
-                  placeholder={
-                    cardStall ? "Search by card or pack name…" : "Search items…"
-                  }
-                  value={filteringState.name}
-                  onChange={(e) => filteringState.setName(e.target.value)}
-                  className={cn(
-                    "pl-10 pointer-coarse:h-[44px]",
-                    cardStall && STALL.search,
-                  )}
+                  id={searchId}
+                  placeholder="Search by card or pack name…"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className={cn("pl-10", STALL.search)}
                 />
               </div>
             </div>
@@ -439,39 +254,11 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                 Hide maxed
               </button>
             )}
-            {!cardStall && (
-              <ItemShopFiltering
-                state={filteringState}
-                filterTriggerId={catalog?.filterTriggerId}
-              />
-            )}
           </div>
         </div>
 
-        {!cardStall && (
-          <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-3 pt-3 text-sm">
-            <p className="flex items-center gap-2" role="status">
-              <span className="text-card-foreground font-semibold">
-                {tabLabels[selectedItemType]}
-              </span>
-              <span>
-                {isFetching && !shownItems.length
-                  ? "Loading…"
-                  : `${shownItems.length}${hasNextPage ? "+" : ""} ${shownItems.length === 1 && !hasNextPage ? "item" : "items"}`}
-              </span>
-              {isFetching && shownItems.length > 0 && <span>Updating…</span>}
-            </p>
-            {(minCost ?? 0) > 0 && (
-              <p className="flex items-center gap-1">
-                <Tag className="h-3 w-3" aria-hidden />
-                Prices include your discounts
-              </p>
-            )}
-          </div>
-        )}
-
-        <TabsContent value={selectedItemType} className="mt-0">
-          <div className="p-3" id={catalogListDomId}>
+        <TabsContent value={itemType} className="mt-0">
+          <div className="p-3">
             {!shownItems.length && (isFetching || hasNextPage) ? (
               <div className="flex min-h-[40vh] flex-col items-center justify-center">
                 <Loader explanation="Loading catalog…" />
@@ -484,8 +271,8 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                 <ShoppingBag className="mb-3 h-12 w-12 text-muted-foreground opacity-60" />
                 <p className="font-medium text-lg">No items match your filters</p>
                 <p className="mt-1 max-w-sm text-muted-foreground text-sm">
-                  {filteringState.name.trim()
-                    ? "Try clearing the name search or opening the filter panel to reset rarity, slot, or effects."
+                  {name.trim()
+                    ? "Try clearing the name search."
                     : "Try another category or widen your filters."}
                 </p>
               </div>
@@ -497,56 +284,30 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                     // The stall sits in a narrow column, so its tiles size from the column.
                     isStallCards
                       ? "grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2"
-                      : cardStall
-                        ? "grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-2 sm:gap-3"
-                        : // Four tiles fit from 432px; narrower panels keep two regardless of viewport.
-                          "grid-cols-2 gap-3 @xl/shop:grid-cols-4",
+                      : "grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-2 sm:gap-3",
                   )}
                 >
                   {shownItems.map((row) => {
-                    const rowFactor = shopItemDiscountFactor(discountsFor(row));
-                    const rowPrice = getShopStackPrice(row, 1, rowFactor);
+                    // Kessen goods keep their listed prices: discounts would undercut the
+                    // packs' ryo sink.
+                    const price = getShopStackPrice(row, 1, 1);
                     return (
-                      <li
-                        key={row.id}
-                        id={
-                          row.id === TUTORIAL_ITEM_ID && !item
-                            ? "tutorial-itemshop-item"
-                            : undefined
-                        }
-                        className="h-full min-h-0 min-w-0"
-                      >
-                        {cardStall ? (
-                          <StallCatalogCard
-                            item={row}
-                            selected={item?.id === row.id}
-                            ryoPrice={rowPrice.ryoCost}
-                            canAfford={canAffordShopPrice(userData, rowPrice)}
-                            copies={copiesOf(row)}
-                            allowance={
-                              stallAllowances.data?.find(
-                                (entry) => entry.itemId === row.id,
-                              ) ?? null
-                            }
-                            onSelect={(event) => selectRow(row, event.currentTarget)}
-                          />
-                        ) : (
-                          <ShopCatalogCard
-                            item={row}
-                            selected={item?.id === row.id}
-                            ryoPrice={rowPrice.ryoCost}
-                            canAfford={canAffordShopPrice(userData, rowPrice)}
-                            silverMissing={
-                              catalog?.silverRoutes
-                                ? Math.ceil(
-                                    rowPrice.seichiSilverCost - userData.seichiSilver,
-                                  )
-                                : 0
-                            }
-                            seichiCatalogWord={silverCopy.catalog}
-                            onSelect={(event) => selectRow(row, event.currentTarget)}
-                          />
-                        )}
+                      <li key={row.id} className="h-full min-h-0 min-w-0">
+                        <StallCatalogCard
+                          item={row}
+                          selected={item?.id === row.id}
+                          ryoPrice={price.ryoCost}
+                          canAfford={canAffordShopPrice(userData, price)}
+                          copies={copiesOf(row)}
+                          allowance={
+                            stallAllowances.data?.find(
+                              (entry) => entry.itemId === row.id,
+                            ) ?? null
+                          }
+                          onSelect={() =>
+                            setItem(item?.id === row.id ? undefined : row)
+                          }
+                        />
                       </li>
                     );
                   })}
@@ -561,158 +322,27 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                 )}
               </>
             )}
-            {!cardStall && shownItems.length > 0 && (
-              <p className="text-muted-foreground mt-3 flex items-center gap-1.5 text-sm">
-                <MousePointer2 className="h-3.5 w-3.5" aria-hidden />
-                Select an item to inspect and buy.
-              </p>
-            )}
           </div>
         </TabsContent>
       </Tabs>
 
-      {purchaseWindow}
-    </>
-  );
-
-  if (cardStall) {
-    return (
-      <section
-        aria-label={props.title ?? "Card Master"}
-        // The stall wears the Card Hall's lacquer and gold.
-        className={STALL.surface}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          {props.subtitle && (
-            <p className="text-muted-foreground min-w-0 flex-1">{props.subtitle}</p>
-          )}
-          {catalog?.headerExtra}
-        </div>
-        {saveFeedback.feedback && <FeedbackAlert feedback={saveFeedback.feedback} />}
-        {catalogBody}
-      </section>
-    );
-  }
-
-  return (
-    <ContentBox
-      title={props.title ?? "Item Shop"}
-      subtitle={
-        props.subtitle ??
-        "Browse categories, search the catalog, then open a card to buy."
-      }
-      defaultBackHref={props.defaultBackHref}
-      onBack={props.onBack}
-      initialBreak={props.initialBreak}
-      padding={false}
-      topRightContent={catalog?.headerExtra}
-    >
-      {saveFeedback.feedback && <FeedbackAlert feedback={saveFeedback.feedback} />}
-      {catalog?.silverRoutes}
-      {catalogBody}
-    </ContentBox>
+      {item && (
+        <StallPurchaseModal
+          key={item.id}
+          item={item}
+          copies={copiesOf(item)}
+          userData={userData}
+          allowanceKey={stallAllowanceKey}
+          onClose={() => setItem(undefined)}
+          onPurchased={(result) => {
+            saveFeedback.report(result);
+            setItem(undefined);
+          }}
+        />
+      )}
+    </section>
   );
 };
-
-export default Shop;
-
-function ShopCatalogCard({
-  item,
-  selected,
-  onSelect,
-  ryoPrice,
-  canAfford,
-  silverMissing,
-  seichiCatalogWord,
-}: {
-  silverMissing: number;
-  item: Item;
-  selected: boolean;
-  onSelect: MouseEventHandler<HTMLButtonElement>;
-  ryoPrice: number;
-  canAfford: boolean;
-  seichiCatalogWord: string;
-}) {
-  const lineParts = [
-    item.cost > 0 ? `${ryoPrice.toLocaleString()} ryo` : null,
-    item.repsCost > 0 ? `${item.repsCost.toLocaleString()} rep` : null,
-    item.seichiSilverCost > 0
-      ? `${item.seichiSilverCost.toLocaleString()} ${seichiCatalogWord}`
-      : null,
-  ].filter(Boolean);
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={onSelect}
-        className={cn(
-          "border-input bg-card focus-visible:outline-ring flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden rounded-md border text-center shadow-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2",
-          selected
-            ? "border-primary bg-muted/40"
-            : "hover:border-primary hover:bg-muted/30",
-        )}
-      >
-        <div className="flex shrink-0 items-center justify-center p-3">
-          <div className="border-border/30 bg-muted/20 relative aspect-square w-full max-w-32 overflow-hidden rounded border">
-            <ContentImage
-              image={item.image}
-              alt={item.name}
-              rarity={item.rarity ?? undefined}
-              hideBorder
-              className="h-full max-h-full w-full max-w-full object-contain"
-            />
-          </div>
-        </div>
-        <div className="border-border/20 flex min-h-0 w-full flex-1 flex-col gap-1 border-t px-2 py-2.5">
-          <div className="min-h-0 min-w-0 flex-1 text-balance">
-            <p className="text-base leading-tight font-semibold break-words">
-              {item.name}
-            </p>
-            {item.slot !== "NONE" && (
-              <p className="text-muted-foreground mt-0.5 text-sm">
-                {humanizeConstant(item.slot)}
-              </p>
-            )}
-            {lineParts.length > 0 ? (
-              <p className="mt-1 text-base font-semibold">{lineParts.join(" · ")}</p>
-            ) : (
-              <p className="text-muted-foreground mt-1 text-sm">Tap for details</p>
-            )}
-          </div>
-          <div
-            className={cn(
-              "flex shrink-0 items-center justify-center gap-1 text-sm",
-              canAfford ? "text-success" : "text-destructive",
-            )}
-          >
-            {canAfford ? (
-              <>
-                <Check
-                  className="h-2.5 w-2.5 shrink-0 opacity-90 sm:h-3 sm:w-3"
-                  aria-hidden
-                />
-                <span>Can afford</span>
-              </>
-            ) : (
-              <>
-                <CircleAlert
-                  className="h-2.5 w-2.5 shrink-0 opacity-90 sm:h-3 sm:w-3"
-                  aria-hidden
-                />
-                <span>
-                  {silverMissing > 0
-                    ? `Need ${silverMissing.toLocaleString()} more`
-                    : "Can't afford"}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-      </button>
-    </>
-  );
-}
 
 /**
  * One Card Master listing: pack art on a lantern glow (card art for singles), the name
@@ -920,7 +550,7 @@ function StallPurchaseModal({
     silver: userData.seichiSilver,
   });
   const nameOf = ({ currency }: ShopPrice) =>
-    shopCurrencyName(currency, SILVER_COPY.seichi.purchase);
+    shopCurrencyName(currency, "seichi silver");
   // Copies of this purchase beyond what a deck can hold.
   const surplus = copies
     ? Math.min(quantity, Math.max(0, copies.owned + quantity - copies.max))
@@ -1260,91 +890,24 @@ const stallAllowanceLabel = (allowance: StallAllowance, itemId: string) => {
 };
 
 /** First-page catalog size; further rows load through the existing infinite-query cursor. */
-const SHOP_CATALOG_PAGE_SIZE = 30;
+const STALL_PAGE_SIZE = 30;
 
-const SILVER_COPY = {
-  seichi: {
-    catalog: "seichi",
-    purchase: "seichi silver",
-  },
-  silver: {
-    catalog: "silver",
-    purchase: "silver",
-  },
-} as const;
-
-/** Tabs of shops that do not restrict their types; cards sell only at the Card Master stall. */
-const GENERAL_SHOP_ITEM_TYPES = ItemTypes.filter((type) => type !== "CARD");
-
-const SHOP_ITEM_TYPE_TAB_ICON: Partial<Record<ItemType, LucideIcon>> = {
-  WEAPON: Sword,
-  CONSUMABLE: FlaskConical,
-  ARMOR: Shield,
-  ACCESSORY: Sparkles,
-  MATERIAL: Package,
-  COOKING: ChefHat,
-  MEAL: ChefHat,
-  FURNITURE: Sofa,
-  COSMETIC: Sparkles,
-  CARD: Layers,
-  KEYSTONE: Gem,
-  CRYSTAL: Diamond,
-};
-
-const SHOP_ITEM_TYPE_TAB_HINT: Record<ItemType, string> = {
-  WEAPON: "Weapons — damage tags, stat scaling, and battle usage vary by piece.",
-  CONSUMABLE: "Consumables — scrolls, pills, and one-off tools for combat and travel.",
-  ARMOR: "Armor — defensive layers and resistances for your build.",
-  ACCESSORY: "Accessories — rings, charms, and extras that tweak your kit.",
-  MATERIAL: "Materials — crafting and upgrade components.",
-  COOKING: "Cooking — ingredients and prepared foods for storage.",
-  MEAL: "Meals — cooked food with a timed effect.",
-  FURNITURE: "Furniture — painted props to place and arrange in your residence.",
-  COSMETIC: "Cosmetics — consume to unlock an appearance for the Cosmetic tab.",
-  CARD: "Cards — Kessen cards for your collection and decks.",
-  KEYSTONE: "Keystones — slot upgrades and build-defining modifiers.",
-  CRYSTAL: "Crystals — special slot items and enhancements.",
-  OTHER: "Other — miscellaneous goods in stock.",
-};
-
-const SHOP_ITEM_TYPE_TAB_LABEL: Record<ItemType, string> = {
-  WEAPON: "Weapons",
-  CONSUMABLE: "Consumables",
-  ARMOR: "Armor",
-  ACCESSORY: "Accessories",
-  MATERIAL: "Materials",
-  COOKING: "Cooking",
-  MEAL: "Meals",
-  FURNITURE: "Furniture",
-  COSMETIC: "Cosmetics",
-  CARD: "Cards",
-  KEYSTONE: "Keystones",
-  CRYSTAL: "Crystals",
-  OTHER: "Other",
-};
-
-/** Card Master stall tab names: its consumables are card packs. */
-const CARD_STALL_TAB_LABEL: Record<ItemType, string> = {
-  ...SHOP_ITEM_TYPE_TAB_LABEL,
-  CONSUMABLE: "Packs",
-  CARD: "Cards",
-};
-
-const CARD_STALL_TAB_HINT: Record<ItemType, string> = {
-  ...SHOP_ITEM_TYPE_TAB_HINT,
-  CONSUMABLE: `${KESSEN_PACK_NORMAL_SLOTS + 1} cards per pack; the last is Rare or better. The six Village Bundles share one weekly limit.`,
-  CARD: "Common and Rare singles. Epics and better come from packs and the Circuit.",
-};
-
-function categoryTabIcon(type: ItemType, cardStall: boolean) {
-  const cls = "h-4 w-4 shrink-0 opacity-90";
-  // The Card Master's consumables are tied card bundles.
-  const Icon =
-    cardStall && type === "CONSUMABLE"
-      ? Gift
-      : (SHOP_ITEM_TYPE_TAB_ICON[type] ?? LayoutGrid);
-  return <Icon className={cls} aria-hidden />;
-}
+/** The stall's two tabs: its consumables are tied card bundles. */
+const STALL_TABS: { type: ItemType; label: string; icon: LucideIcon; hint: string }[] =
+  [
+    {
+      type: "CONSUMABLE",
+      label: "Packs",
+      icon: Gift,
+      hint: `${KESSEN_PACK_NORMAL_SLOTS + 1} cards per pack; the last is Rare or better. The six Village Bundles share one weekly limit.`,
+    },
+    {
+      type: "CARD",
+      label: "Cards",
+      icon: Layers,
+      hint: "Common and Rare singles. Epics and better come from packs and the Circuit.",
+    },
+  ];
 
 /** Optional overrides for the catalog UI (e.g. black-market reputation vs silver). */
 export interface ShopCatalogOverrides {

@@ -2,7 +2,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,6 +37,7 @@ export function FilterWindow<S extends string, K extends string>({
   noun = "item",
   onClose,
   onCloseAutoFocus,
+  children,
 }: {
   sorts: { value: S; label: string }[];
   sort: S;
@@ -54,6 +55,8 @@ export function FilterWindow<S extends string, K extends string>({
   noun?: string;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
+  /** Choices only this list has, below the rarities. */
+  children?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -194,6 +197,7 @@ export function FilterWindow<S extends string, K extends string>({
               );
             })}
           </fieldset>
+          {children}
         </div>
         <div className={WINDOW_FOOT}>
           <Button variant="outline" className="bg-card" onClick={onClear}>

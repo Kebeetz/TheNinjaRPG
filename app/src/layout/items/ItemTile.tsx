@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import type { ItemRarity } from "@/drizzle/constants";
 import { type ArtBadgeProps, ArtBadges } from "@/layout/items/ArtBadges";
 import { ItemArt } from "@/layout/items/ItemArt";
@@ -21,6 +21,7 @@ export function ItemTile({
   wear,
   isChosen,
   onClick,
+  opensWindow = false,
   href,
   artClassName,
   artRenditionWidth,
@@ -77,6 +78,7 @@ export function ItemTile({
         type="button"
         data-item-id={item.id}
         aria-pressed={isChosen}
+        aria-haspopup={opensWindow ? "dialog" : undefined}
         onClick={onClick}
         className={className}
       >
@@ -150,7 +152,9 @@ interface ItemTileProps extends Omit<ArtBadgeProps, "isLarge"> {
   tag?: string;
   /** Whether it is picked, where tiles can be; a tile that opens something leaves it out. */
   isChosen?: boolean;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** Pressing it opens a window, which screen readers then announce. */
+  opensWindow?: boolean;
   /** Makes the tile a link instead of a button. */
   href?: string;
   /** Another shape for the art where a list has room for larger pictures. */

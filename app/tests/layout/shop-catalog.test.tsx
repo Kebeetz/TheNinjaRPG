@@ -1,19 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import * as client from "@/app/_trpc/client";
 import * as dialog from "@/components/ui/dialog";
 import { EXPRESS_TRIALS_SHURIKEN, TUTORIAL_ITEM_ID } from "@/drizzle/constants";
 import * as tutorial from "@/hooks/tutorial";
-import * as mediaQuery from "@/hooks/useMediaQuery";
 import * as ContentBox from "@/layout/ContentBox";
 import * as ContentImage from "@/layout/ContentImage";
 import * as Image from "@/layout/Image";
-import * as ItemShopFiltering from "@/layout/ItemShopFiltering";
 import * as ItemWithEffects from "@/layout/ItemWithEffects";
 import Shop from "@/layout/Shop";
-import { MobileShop } from "@/layout/shop/MobileShop";
+import { ShopCatalog } from "@/layout/shop/ShopCatalog";
 import { getSpotlightPanel } from "@/layout/tutorial/Spotlight";
 import * as pagination from "@/libs/pagination";
 import * as shop from "@/libs/shop";
@@ -23,12 +21,6 @@ import * as routing from "@/utils/routing";
 import * as UserContext from "@/utils/UserContext";
 import { installBrowserGlobals, restoreBrowserGlobals } from "../setup/browserGlobals";
 import { mockUserContextValue } from "../setup/userContext";
-
-// Kept from before the tests replace them.
-const { ItemShopFiltering: RealShopFiltering, useShopFiltering: useRealShopFiltering } =
-  { ...ItemShopFiltering };
-
-const noOptions = { useQuery: () => ({ data: undefined }) };
 
 type Purchase = { itemId: string; stack: number; villageId?: string | null };
 type PurchaseResult = { success: boolean; message: string };
@@ -132,9 +124,9 @@ const user = {
 } as unknown as NonNullable<UserWithRelations>;
 
 const renderShop = (props: Partial<Parameters<typeof Shop>[0]> = {}) =>
-  render(<MobileShop userData={user} defaultType="WEAPON" {...props} />);
-/** The desktop layout's Card Master cache binding needs a query client. */
-const renderResponsiveShop = (props: Partial<Parameters<typeof Shop>[0]> = {}) => {
+  render(<ShopCatalog userData={user} defaultType="WEAPON" {...props} />);
+/** The Card Master's cache binding needs a query client. */
+const renderAnyShop = (props: Partial<Parameters<typeof Shop>[0]> = {}) => {
   const queryClient = new QueryClient();
   return render(<Shop userData={user} defaultType="WEAPON" {...props} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
@@ -145,18 +137,43 @@ const renderResponsiveShop = (props: Partial<Parameters<typeof Shop>[0]> = {}) =
 const names = (view: ReturnType<typeof render>) =>
   within(view.getByRole("list", { name: "Shop items" }))
     .queryAllByRole("button")
-    .map((button) => button.getAttribute("data-item-name"));
+    // The name stands right below the art.
+    .map((button) => button.children[1]?.textContent);
 const buyWindow = (view: ReturnType<typeof render>, name: string) =>
   view.getByRole("dialog", { name });
 const buyButton = (view: ReturnType<typeof render>) =>
   view.baseElement.querySelector(
     "#tutorial-itemshop-confirmPurchase-proceed",
   ) as HTMLButtonElement;
-const chip = (view: ReturnType<typeof render>, name: RegExp) =>
-  view.getByRole("button", { name });
+const tab = (view: ReturnType<typeof render>, name: RegExp) =>
+  view.getByRole("tab", { name });
+const openTab = (view: ReturnType<typeof render>, name: RegExp) =>
+  fireEvent.mouseDown(tab(view, name), { button: 0, ctrlKey: false });
+const filterWindow = (view: ReturnType<typeof render>) =>
+  within(view.getByRole("dialog", { name: "Filter and sort" }));
+/** Opens the filter window, where `pick` chooses, and closes it again. */
+const inFilters = async (
+  view: ReturnType<typeof render>,
+  pick: (filters: ReturnType<typeof filterWindow>) => void | Promise<void>,
+) => {
+  fireEvent.click(view.getByRole("button", { name: /^Filter and sort/ }));
+  const filters = filterWindow(view);
+  await pick(filters);
+  fireEvent.click(filters.getByRole("button", { name: "Close" }));
+};
+/** Picks a value from one of the filter window's lists. */
+const choose = async (
+  view: ReturnType<typeof render>,
+  filters: ReturnType<typeof filterWindow>,
+  list: RegExp,
+  value: RegExp,
+) => {
+  fireEvent.keyDown(filters.getByRole("combobox", { name: list }), { key: "Enter" });
+  fireEvent.click(await view.findByRole("option", { name: value }));
+};
 
 beforeEach(() => {
-  installBrowserGlobals();
+  installBrowserGlobals({ scrollIntoView: true });
   vi.clearAllMocks();
   purchaseResult = { success: true, message: "Purchased" };
   remaining = null;
@@ -179,12 +196,8 @@ beforeEach(() => {
       kessen: { getHub: { invalidate: vi.fn() } },
       home: { getUserHome: { invalidate: vi.fn() } },
     }),
-    // The filter popover's option lists.
-    bloodline: { getAllNames: noOptions },
-    skillTree: { getAllNames: noOptions },
-    misc: { getAllGameAssetNames: noOptions },
-    village: { getAllNames: noOptions },
-    data: { getReferralSources: noOptions, getVisitorUtmSources: noOptions },
+    bloodline: { getAllNames: { useQuery: () => ({ data: undefined }) } },
+    skillTree: { getAllNames: { useQuery: () => ({ data: undefined }) } },
     kessen: {
       getHub: {
         useQuery: () => ({ data: undefined }),
@@ -250,15 +263,6 @@ beforeEach(() => {
   vi.spyOn(ContentImage, "default").mockImplementation(() => null);
   vi.spyOn(Image, "default").mockImplementation(() => null);
   vi.spyOn(ItemWithEffects, "default").mockImplementation(() => null);
-  vi.spyOn(ItemShopFiltering, "ItemShopFiltering").mockImplementation(() => null);
-  vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation((itemType) => {
-    const [name, setName] = useState("");
-    return { itemType, name, setName } as never;
-  });
-  vi.spyOn(ItemShopFiltering, "getShopFilter").mockImplementation((state) => ({
-    name: state.name,
-    itemType: "WEAPON",
-  }));
 });
 afterEach(() => {
   cleanup();
@@ -277,7 +281,7 @@ describe("shop catalog", () => {
           !("name" in (input as object)) && !("itemType" in (input as object)),
       ),
     ).toBe(true);
-    expect(chip(view, /^All 4$/)).toBeTruthy();
+    expect(tab(view, /^All 4$/)).toBeTruthy();
   });
 
   it("labels an exhausted purchase allowance", () => {
@@ -291,13 +295,6 @@ describe("shop catalog", () => {
   });
 
   it("leaves the header to the shop's own controls and filters from the toolbar", () => {
-    vi.spyOn(ItemShopFiltering, "ItemShopFiltering").mockImplementation(
-      ({ iconOnly, filterTriggerId }) => (
-        <button type="button" id={filterTriggerId} data-icon-only={iconOnly}>
-          Filters
-        </button>
-      ),
-    );
     vi.spyOn(ContentBox, "default").mockImplementation(
       ({ children, topRightContent }) => (
         <div>
@@ -310,31 +307,20 @@ describe("shop catalog", () => {
       catalog: { headerExtra: <span>Currency tabs</span>, filterTriggerId: "rep" },
     });
     expect(view.baseElement.querySelector("header")?.textContent).toBe("Currency tabs");
-    const filter = view.getByRole("button", { name: "Filters" });
-    expect(filter.id).toBe("rep");
-    expect(filter.getAttribute("data-icon-only")).toBe("true");
+    expect(view.getByRole("button", { name: "Filter and sort" }).id).toBe("rep");
   });
 
   it("gives touch players full-size controls in the toolbar and the buy window", () => {
-    vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation(
-      useRealShopFiltering,
-    );
-    vi.spyOn(ItemShopFiltering, "ItemShopFiltering").mockImplementation(
-      RealShopFiltering,
-    );
     const view = renderShop();
-    const filter = view.getByRole("button", { name: "Filter" });
-    expect(filter.className).toContain("pointer-coarse:h-[44px]");
-    expect(filter.className).toContain("pointer-coarse:w-[44px]");
     for (const control of [
       view.getByRole("searchbox").closest("label"),
-      view.getByRole("combobox"),
-      chip(view, /^All 4$/),
-      chip(view, /^Affordable/),
+      view.getByRole("button", { name: "Filter and sort" }),
+      tab(view, /^All 4$/),
+      tab(view, /^Affordable/),
     ])
       expect(control?.className).toContain("pointer-coarse:h-[44px]");
 
-    fireEvent.click(chip(view, /^All 4$/));
+    openTab(view, /^All 4$/);
     fireEvent.click(view.getByRole("button", { name: /Pill/ }));
     const inspector = within(buyWindow(view, "Pill"));
     for (const control of [
@@ -374,7 +360,7 @@ describe("shop catalog", () => {
     );
     expect(view.queryByRole("link", { name: /Edit|Suggest/ })).toBeNull();
     view.rerender(
-      <MobileShop userData={{ ...user, role: "CONTENT" }} defaultType="WEAPON" />,
+      <ShopCatalog userData={{ ...user, role: "CONTENT" }} defaultType="WEAPON" />,
     );
     expect(view.getByRole("link", { name: "Edit item" }).getAttribute("href")).toBe(
       "/manual/item/edit/bow",
@@ -383,20 +369,49 @@ describe("shop catalog", () => {
 
   it("counts every item and each type in stock, and opens on the shop's own type", () => {
     const view = renderShop();
-    expect(chip(view, /^All 4$/)).toBeTruthy();
-    expect(chip(view, /^Weapons 2$/).getAttribute("aria-pressed")).toBe("true");
-    expect(chip(view, /^Consumables 1$/)).toBeTruthy();
-    expect(chip(view, /^Armor 1$/)).toBeTruthy();
+    expect(tab(view, /^All 4$/)).toBeTruthy();
+    expect(tab(view, /^Weapons 2$/).getAttribute("aria-selected")).toBe("true");
+    expect(tab(view, /^Consumables 1$/)).toBeTruthy();
+    expect(tab(view, /^Armor 1$/)).toBeTruthy();
     expect(names(view)).toEqual(["Axe", "Bow"]);
-    fireEvent.click(chip(view, /^All 4$/));
+    openTab(view, /^All 4$/);
     expect(names(view)).toEqual(["Axe", "Coat", "Bow", "Pill"]);
+    expect(view.getByRole("status").textContent).toBe("4 items");
   });
 
-  it("sorts by price, name or type, and remembers the choice", () => {
+  it("shows a tile's name and price, and a shortfall only where there is one", () => {
+    pageItems = [
+      item({ id: "bow", name: "Bow", cost: 300, slot: "HAND", requiredLevel: 12 }),
+      item({ id: "axe", name: "Axe", cost: 9_000, repsCost: 5 }),
+    ];
+    const view = renderShop();
+    const text = (name: RegExp) => view.getByRole("button", { name }).textContent;
+    expect(text(/^Bow/)).toBe("BowCommon, 両300 ryo");
+    expect(text(/^Axe/)).toBe("AxeCommon, 両9,000 ryo5 repNeed 8,000 ryo, 5 rep more");
+  });
+
+  it("loads the art of tiles and buy window in files large enough for sharp screens", () => {
+    const art = vi.spyOn(ContentImage, "default").mockImplementation(() => null);
+    const widths = () => art.mock.calls.map(([props]) => props.renditionWidth ?? 0);
+    const view = renderShop();
+    expect(widths().length).toBeGreaterThan(0);
+    // The widest tile's picture is some 210px.
+    expect(Math.min(...widths())).toBeGreaterThanOrEqual(400);
+    fireEvent.click(view.getByRole("button", { name: /Bow/ }));
+    // Only the window's picture is named; a tile's name stands below it.
+    expect(art.mock.calls.some(([props]) => props.alt === "Bow")).toBe(true);
+    expect(Math.min(...widths())).toBeGreaterThanOrEqual(400);
+  });
+
+  it("sorts by price, name or type, and remembers the choice", async () => {
     const view = renderShop({ defaultType: "OTHER" });
-    fireEvent.change(view.getByRole("combobox"), { target: { value: "price" } });
+    const sortBy = (name: string) =>
+      inFilters(view, (filters) => {
+        fireEvent.click(filters.getByRole("button", { name }));
+      });
+    await sortBy("Price");
     expect(names(view)).toEqual(["Pill", "Coat", "Bow", "Axe"]);
-    fireEvent.change(view.getByRole("combobox"), { target: { value: "name" } });
+    await sortBy("Name");
     expect(names(view)).toEqual(["Axe", "Bow", "Coat", "Pill"]);
     cleanup();
     expect(names(renderShop({ defaultType: "OTHER" }))).toEqual([
@@ -407,9 +422,84 @@ describe("shop catalog", () => {
     ]);
   });
 
+  it("filters by rarities and by what the open category's items have", async () => {
+    pageItems = [
+      item({ id: "bow", name: "Bow", rarity: "RARE", effects: [{ type: "damage" }] }),
+      item({ id: "axe", name: "Axe", rarity: "EPIC", effects: [{ type: "pierce" }] }),
+      item({ id: "star", name: "Star", rarity: "RARE", slot: "THROWN" }),
+      item({ id: "coat", name: "Coat", itemType: "ARMOR", slot: "CHEST" }),
+    ];
+    const view = renderShop();
+    await inFilters(view, async (filters) => {
+      expect(filters.getByRole("button", { name: "Common, 0" })).toHaveProperty(
+        "disabled",
+        true,
+      );
+      fireEvent.click(filters.getByRole("button", { name: "Rare, 2" }));
+      expect(filters.getByRole("button", { name: "Show 2 items" })).toBeTruthy();
+      // Every weapon costs the same action points, so that is no choice.
+      expect(filters.queryByRole("combobox", { name: /^Action cost/ })).toBeNull();
+      fireEvent.keyDown(filters.getByRole("combobox", { name: /^Slot/ }), {
+        key: "Enter",
+      });
+      const slots = await view.findAllByRole("option");
+      expect(slots.map((option) => option.textContent)).toEqual(["Hand", "Thrown"]);
+      fireEvent.click(slots[1]!);
+      expect(filters.getByRole("combobox", { name: /^Slot/ }).textContent).toBe(
+        "Thrown",
+      );
+    });
+    expect(names(view)).toEqual(["Star"]);
+    expect(view.getByRole("button", { name: "Filter and sort, 2 on" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Remove filter Thrown" }));
+    expect(names(view)).toEqual(["Bow", "Star"]);
+    fireEvent.click(view.getByRole("button", { name: "Clear filters" }));
+    expect(names(view)).toEqual(["Axe", "Bow", "Star"]);
+  });
+
+  it("widens the list with a second effect, and narrows it when one is chosen again", async () => {
+    pageItems = [
+      item({ id: "bow", name: "Bow", effects: [{ type: "damage" }] }),
+      item({ id: "axe", name: "Axe", effects: [{ type: "pierce" }] }),
+      item({ id: "rod", name: "Rod", effects: [{ type: "heal" }] }),
+    ];
+    const view = renderShop();
+    await inFilters(view, async (filters) => {
+      await choose(view, filters, /^Effect/, /^Damage/);
+      expect(filters.getByRole("button", { name: "Show 1 item" })).toBeTruthy();
+      await choose(view, filters, /^Effect/, /^Heal/);
+      expect(filters.getByRole("button", { name: "Show 2 items" })).toBeTruthy();
+      await choose(view, filters, /^Effect/, /^Damage/);
+    });
+    expect(names(view)).toEqual(["Rod"]);
+  });
+
+  it("brings the open category into view once its tab has arrived", () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      // The strip ends at 300, and its selected tab lies beyond that.
+      return this.getAttribute("aria-selected") === "true"
+        ? new DOMRect(400, 0, 100, 40)
+        : new DOMRect(0, 0, 300, 40);
+    };
+    try {
+      pageItems = [];
+      hasNextPage = true;
+      const view = renderShop({ defaultType: "ARMOR" });
+      expect(view.queryByRole("tab", { selected: true })).toBeNull();
+      pageItems = catalog;
+      hasNextPage = false;
+      view.rerender(<ShopCatalog userData={user} defaultType="ARMOR" />);
+      expect(view.getByRole("tab", { selected: true }).textContent).toContain("1");
+      expect(view.getByRole("tablist").parentElement?.scrollLeft).toBeGreaterThan(200);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+  });
+
   it("shows only what the player can pay for under Affordable", () => {
     const view = renderShop();
-    fireEvent.click(chip(view, /^Affordable 3$/));
+    openTab(view, /^Affordable 3$/);
     expect(names(view)).toEqual(["Coat", "Bow", "Pill"]);
   });
 
@@ -472,7 +562,7 @@ describe("shop catalog", () => {
     fireEvent.click(view.getByRole("button", { name: /Pill/ }));
     expect(buyWindow(view, "Pill").textContent).toContain("You own 12");
     fireEvent.click(view.getByRole("button", { name: "Close item" }));
-    fireEvent.click(chip(view, /^All 4$/));
+    openTab(view, /^All 4$/);
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
     expect(buyWindow(view, "Bow").textContent).not.toContain("You own");
   });
@@ -565,7 +655,7 @@ describe("shop catalog", () => {
     expect(view.getByRole("link", { name: "Open the bank" }).getAttribute("href")).toBe(
       "/bank",
     );
-    view.rerender(<MobileShop userData={user} defaultType="WEAPON" />);
+    view.rerender(<ShopCatalog userData={user} defaultType="WEAPON" />);
     expect(view.getByRole("link", { name: "Open the Mission Hall" })).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Close item" }));
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
@@ -631,7 +721,7 @@ describe("shop catalog", () => {
         },
       ],
     };
-    view.rerender(<MobileShop userData={user} defaultType="CONSUMABLE" />);
+    view.rerender(<ShopCatalog userData={user} defaultType="CONSUMABLE" />);
     expect(buyWindow(view, "Scroll").textContent).toContain("No new bloodline: 95%");
     expect(buyButton(view).disabled).toBe(false);
   });
@@ -644,7 +734,7 @@ describe("shop catalog", () => {
     fireEvent.click(view.getByRole("button", { name: "One more" }));
 
     remaining = 1;
-    view.rerender(<MobileShop userData={user} defaultType="CONSUMABLE" />);
+    view.rerender(<ShopCatalog userData={user} defaultType="CONSUMABLE" />);
     expect(within(buyWindow(view, "Pill")).getByRole("alert").textContent).toBe(
       "Quantity exceeds the current limit of 1.",
     );
@@ -687,7 +777,7 @@ describe("shop catalog", () => {
     });
 
     remaining = 1;
-    view.rerender(<MobileShop userData={user} defaultType="CONSUMABLE" />);
+    view.rerender(<ShopCatalog userData={user} defaultType="CONSUMABLE" />);
     const quantity = view.getByRole("spinbutton", {
       name: "How many to buy",
     }) as HTMLInputElement;
@@ -703,7 +793,7 @@ describe("shop catalog", () => {
     expect(buy.textContent).toBe("Buy for 20 ryo");
   });
 
-  it("loads the rest of the catalog so the chips cover every item", () => {
+  it("loads the rest of the catalog so the tabs cover every item", () => {
     hasNextPage = true;
     renderShop();
     expect(fetchNextPage).toHaveBeenCalled();
@@ -881,14 +971,16 @@ describe("shop catalog", () => {
     expect(getSpotlightPanel(buy)?.height).toBe(window.innerHeight * 0.4 + 12);
   });
 
-  it("sorts the Black Market by price in the currency it sells for", () => {
+  it("sorts the Black Market by price in the currency it sells for", async () => {
     pageItems = [
       item({ id: "a", name: "A", cost: 100, repsCost: 50 }),
       item({ id: "b", name: "B", cost: 10, repsCost: 90 }),
       item({ id: "c", name: "C", cost: 50, repsCost: 10 }),
     ];
     const view = renderShop({ minRepsCost: 1 });
-    fireEvent.change(view.getByRole("combobox"), { target: { value: "price" } });
+    await inFilters(view, (filters) => {
+      fireEvent.click(filters.getByRole("button", { name: "Price" }));
+    });
     expect(names(view)).toEqual(["C", "A", "B"]);
   });
 
@@ -919,26 +1011,14 @@ describe("shop catalog", () => {
     const awake = vi.spyOn(routing, "useAwake").mockReturnValue(false);
     const view = renderShop();
     awake.mockReturnValue(true);
-    view.rerender(<MobileShop userData={user} defaultType="WEAPON" />);
+    view.rerender(<ShopCatalog userData={user} defaultType="WEAPON" />);
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
     expect(view.getByRole("dialog", { name: "Bow" })).toBeTruthy();
   });
 
-  it("uses the mobile catalog only below the phone breakpoint", () => {
-    const isMobile = vi.spyOn(mediaQuery, "useMediaQuery").mockReturnValue(true);
-    const view = renderResponsiveShop();
-    expect(isMobile).toHaveBeenCalledWith("(max-width: 599px)");
-    expect(view.getByRole("list", { name: "Shop items" })).toBeTruthy();
+  it("keeps the Card Master stall in its own layout", () => {
     vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
-    isMobile.mockReturnValue(false);
-    view.rerender(<Shop userData={user} defaultType="WEAPON" />);
-    expect(view.queryByRole("list", { name: "Shop items" })).toBeNull();
-  });
-
-  it("keeps the Card Master stall in its own layout on phones", () => {
-    vi.spyOn(mediaQuery, "useMediaQuery").mockReturnValue(true);
-    vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
-    const view = renderResponsiveShop({
+    const view = renderAnyShop({
       cardStall: true,
       title: "Card Master",
       defaultType: "CONSUMABLE",
@@ -968,7 +1048,7 @@ describe("shop catalog", () => {
       }),
     ];
     vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
-    const view = renderResponsiveShop({
+    const view = renderAnyShop({
       cardStall: true,
       defaultType: "CONSUMABLE",
       restrictTypes: ["CONSUMABLE", "CARD"],
@@ -1036,19 +1116,5 @@ describe("shop catalog", () => {
     expect(buyWindow(view, "Bow").textContent).toContain(
       "this month, resets on the 1st (UTC)",
     );
-  });
-
-  it.each([
-    ["phone", true],
-    ["desktop", false],
-  ])("buys in the same window on a %s", (_device, isPhone) => {
-    vi.spyOn(mediaQuery, "useMediaQuery").mockReturnValue(isPhone);
-    vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
-    const view = renderResponsiveShop({ defaultType: "CONSUMABLE" });
-    fireEvent.click(view.getByRole("button", { name: /^Pill/ }));
-    const opened = within(buyWindow(view, "Pill"));
-    fireEvent.click(opened.getByRole("button", { name: "10" }));
-    expect(buyButton(view).textContent).toBe("Buy for 200 ryo");
-    expect(opened.getByRole("region", { name: "Details" })).toBeTruthy();
   });
 });

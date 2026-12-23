@@ -1,11 +1,12 @@
-import { Coins, Gem, Lock, Star } from "lucide-react";
-import { cn } from "@/libs/shadui";
+import { Gem, Star } from "lucide-react";
+import { RyoAmount } from "@/layout/items/RyoAmount";
 import type { ShopCurrency, ShopPrice } from "@/libs/shop";
 import { missingForPrices } from "@/libs/shop";
 
 /**
- * Each price as a pill with its currency icon. A price the player cannot pay turns grey with
- * a lock, and one line says how much is missing, so the state never rests on colour alone.
+ * What an item costs in each of its currencies and, only when the player cannot pay it, how
+ * much is missing. One line is kept free for that, so prices align along a row unless a
+ * shortfall in two currencies wraps.
  */
 export function ShopPriceTag({
   prices,
@@ -17,45 +18,30 @@ export function ShopPriceTag({
   silverLabel: string;
 }) {
   const missing = missingForPrices(prices, wallet);
-  const label = (currency: ShopCurrency) =>
-    currency === "silver" ? silverLabel : currency;
+  const inWords = ({ currency, amount }: ShopPrice) =>
+    `${amount.toLocaleString()} ${currency === "silver" ? silverLabel : currency}`;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      {prices.map(({ currency, amount }) => {
-        const isShort = missing.some((entry) => entry.currency === currency);
-        const Icon = isShort ? Lock : CURRENCY_ICON[currency];
-        return (
-          <span
-            key={currency}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums",
-              isShort
-                ? "bg-muted text-muted-foreground ring-border ring-1 ring-inset"
-                : "bg-amber-500/15 text-amber-900 dark:text-amber-200",
-            )}
-          >
-            <Icon className="h-3 w-3 shrink-0" aria-hidden />
-            {amount.toLocaleString()} {label(currency)}
-          </span>
-        );
-      })}
-      {missing.length > 0 && (
-        // Always its own line, so every card keeps the same layout.
-        <span className="text-destructive basis-full text-xs font-medium">
-          Need{" "}
-          {missing.length === 1
-            ? missing[0]?.amount.toLocaleString()
-            : missing
-                .map(
-                  ({ currency, amount }) =>
-                    `${amount.toLocaleString()} ${label(currency)}`,
-                )
-                .join(", ")}{" "}
-          more
-        </span>
-      )}
+    <span className="block pt-[2px]">
+      <span className="text-card-foreground flex flex-wrap items-center gap-x-[10px] text-base">
+        {prices.map((price) => {
+          if (price.currency === "ryo")
+            return <RyoAmount key="ryo" amount={price.amount} isSmall />;
+          const Icon = price.currency === "rep" ? Star : Gem;
+          return (
+            <span
+              key={price.currency}
+              className="inline-flex items-center gap-[5px] font-bold tabular-nums"
+            >
+              <Icon className="h-[16px] w-[16px] shrink-0" aria-hidden />
+              {inWords(price)}
+            </span>
+          );
+        })}
+      </span>
+      {/* The theme's own red is too light for small text on the tinted tiles. */}
+      <span className="block min-h-[1.27em] font-semibold text-red-700 dark:text-red-300">
+        {missing.length > 0 && `Need ${missing.map(inWords).join(", ")} more`}
+      </span>
     </span>
   );
 }
-
-const CURRENCY_ICON = { ryo: Coins, rep: Star, silver: Gem } as const;

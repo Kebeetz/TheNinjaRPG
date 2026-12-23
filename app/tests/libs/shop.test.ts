@@ -5,6 +5,7 @@ import {
   MEDNIN_HEAL_ITEM_DISCOUNT_PERC,
   MIN_ITEM_SHOP_DISCOUNT_FACTOR,
 } from "@/drizzle/constants";
+import { effectLabel } from "@/libs/itemStats";
 import {
   canAffordShopPrice,
   getMaxAffordableQuantity,
@@ -18,7 +19,13 @@ import {
   shopItemPrices,
   shopQuickAmounts,
 } from "@/libs/shop";
-import { shopTypeChips, sortShopItems } from "@/libs/shopCatalog";
+import {
+  matchesShopFilters,
+  NO_SHOP_FILTERS,
+  shopChoiceOptions,
+  shopTypeChips,
+  sortShopItems,
+} from "@/libs/shopCatalog";
 
 describe("getMaxItemShopPurchaseQuantity", () => {
   it("uses the item's smaller stack size", () => {
@@ -263,5 +270,67 @@ describe("shopTypeChips", () => {
       { value: "WEAPON", label: "Weapons", count: 2 },
       { value: "ARMOR", label: "Armor", count: 1 },
     ]);
+  });
+});
+
+describe("shop filters", () => {
+  const goods = (overrides: object) =>
+    ({
+      rarity: "COMMON",
+      slot: "HAND",
+      effects: [],
+      battleUsageType: "BOTH",
+      actionCostPerc: 60,
+      ...overrides,
+    }) as unknown as Parameters<typeof matchesShopFilters>[0];
+  const blade = goods({ effects: [{ type: "damage" }], actionCostPerc: 100 });
+  const star = goods({ slot: "THROWN", rarity: "RARE", battleUsageType: "PVE" });
+
+  it("needs a match in every choice, by any value picked there", () => {
+    const matches = (filters: object) =>
+      [blade, star].map((item) =>
+        matchesShopFilters(item, { ...NO_SHOP_FILTERS, ...filters }),
+      );
+    expect(matches({})).toEqual([true, true]);
+    expect(matches({ slot: ["HAND", "THROWN"] })).toEqual([true, true]);
+    expect(matches({ slot: ["HAND", "THROWN"], rarities: ["RARE"] })).toEqual([
+      false,
+      true,
+    ]);
+    expect(matches({ effect: ["damage"], battleType: ["PVE"] })).toEqual([
+      false,
+      false,
+    ]);
+    expect(matches({ actionCost: ["100"] })).toEqual([true, false]);
+  });
+
+  it("offers only values the items have, and never hides one that is picked", () => {
+    const keys = (filters: object, items = [blade, star]) =>
+      shopChoiceOptions(items, { ...NO_SHOP_FILTERS, ...filters }).map(
+        ({ key, options }) => [key, options.map(({ label }) => label)],
+      );
+    expect(keys({})).toEqual([
+      ["slot", ["Hand", "Thrown"]],
+      ["effect", [effectLabel("damage")]],
+      ["battleType", ["PVE", "PVP & PVE"]],
+      ["actionCost", ["60% action cost", "100% action cost"]],
+    ]);
+    expect(keys({ slot: ["CHEST"] }, [])).toEqual([["slot", ["Chest"]]]);
+  });
+
+  it("offers a choice only where one of its values leaves some items out", () => {
+    const effects = (...items: string[][]) =>
+      shopChoiceOptions(
+        items.map((types) => ({
+          ...blade,
+          effects: types.map((type) => ({ type })) as typeof blade.effects,
+        })),
+        NO_SHOP_FILTERS,
+      ).flatMap(({ key, options }) =>
+        key === "effect" ? options.map(({ value }) => value) : [],
+      );
+    expect(effects(["damage"], [], [])).toEqual(["damage"]);
+    expect(effects(["damage"], ["damage"])).toEqual([]);
+    expect(effects(["damage", "pierce"], ["damage", "pierce"])).toEqual([]);
   });
 });

@@ -39,6 +39,7 @@ import {
   shopItemPrices,
   shopQuickAmounts,
 } from "@/libs/shop";
+import { SHOP_ART_WIDTH } from "@/libs/shopCatalog";
 import { showMutationToast } from "@/libs/toast";
 import type { UserWithRelations } from "@/routers/profile";
 import { canChangeContent, isStaffRole } from "@/utils/permissions";
@@ -218,7 +219,12 @@ export function BuyWindow({
         >
           <div className="flex items-start gap-[4px]">
             <div className="min-w-0 flex-1">
-              <ItemHeading item={item} titleAs={DialogTitle} artClassName={BIG_ART}>
+              <ItemHeading
+                item={item}
+                titleAs={DialogTitle}
+                artClassName={BIG_ART}
+                artRenditionWidth={SHOP_ART_WIDTH}
+              >
                 {showsOwned && inventory && (
                   <span>
                     You own {getTotalItemQuantity(inventory, item.id).toLocaleString()}
@@ -685,7 +691,7 @@ const SHORT_SCREEN_WINDOW = "[@media(max-height:500px)]:overflow-y-auto";
 const SHORT_SCREEN_BODY =
   "[@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible";
 
-/** The window's picture: 128px, the size its file is served at, less only on narrow phones. */
+/** The window's picture: 128px, and less only on narrow phones. */
 const BIG_ART = "h-auto w-[clamp(96px,30vw,128px)] aspect-square";
 
 const NOTE = "text-muted-foreground text-base/[1.33] font-normal";
