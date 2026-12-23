@@ -190,7 +190,13 @@ it("shows only finished imbuements on an offered item", () => {
                   offerType: "TRADE",
                   status: "ACTIVE",
                   requestedQuantity: 1,
-                  requestedItem: { name: "Ore", image: "/ore.webp" },
+                  requestedItem: {
+                    id: "ore",
+                    name: "Ore",
+                    image: "/ore.webp",
+                    itemType: "MATERIAL",
+                    rarity: "COMMON",
+                  },
                   offeredQuantity: 1,
                   offeredUserItem: imbuedRow,
                   expiresAt: new Date(Date.now() + 60_000),
@@ -204,7 +210,7 @@ it("shows only finished imbuements on an offered item", () => {
     },
   });
   render(<AuctionOffers offerType="TRADE" status="ACTIVE" />);
-  expectOnlyFinishedCrystal();
+  expect(screen.getByText("1 imbuement")).toBeTruthy();
 });
 
 it("shows only finished imbuements on an item awaiting repair", () => {

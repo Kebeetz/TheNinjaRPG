@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, ChevronsUpDown, Plus, Search } from "lucide-react";
+import { ChevronsUpDown, Plus, Search } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
@@ -9,14 +9,6 @@ import { api, type RouterInputs, type RouterOutputs } from "@/app/_trpc/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -46,13 +38,24 @@ import {
 import { useKessenCatalog } from "@/hooks/kessen/useKessenHub";
 import { useKessenCardMoves } from "@/hooks/kessen/useKessenHubCache";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import Image from "@/layout/Image";
-import ItemWithEffects from "@/layout/ItemWithEffects";
+import { MAIN_ACTION } from "@/layout/items/controls";
+import { ItemDetails } from "@/layout/items/ItemDetails";
+import { ItemRow } from "@/layout/items/ItemRow";
+import { RyoAmount } from "@/layout/items/RyoAmount";
 import Loader from "@/layout/Loader";
-import { isEquippableUserItem, isImbuing, userItemDisplay } from "@/libs/item";
-import { isOfferTradeableItem } from "@/libs/itemEconomy";
 import { useInfinitePagination } from "@/libs/pagination";
 import { showMutationToast } from "@/libs/toast";
+import {
+  ChosenStack,
+  deliveryBlockReason,
+  type ItemOption,
+  ItemOptionList,
+  offerBlockReason,
+  StackRow,
+  stackOptions,
+  TradeTile,
+  tradeItemKind,
+} from "@/screens/auctionhouse/TradeItems";
 import { capitalizeFirstLetter } from "@/utils/string";
 import { useRequiredUserDataSelector, useRequiredUserInfo } from "@/utils/UserContext";
 import { createAuctionOfferSchema } from "@/validators/auction";
@@ -252,14 +255,20 @@ export function NewOfferDialog({
   });
   const requested = catalog.data?.find((row) => row.id === requestedId);
   const offered = inventory.data?.find((row) => row.id === offeredId);
-  const requestedOptions =
+  const requestedOptions: ItemOption[] =
     catalog.data
       ?.filter((row) => offerType === "TRADE" || row.itemType === "MATERIAL")
-      .map((row) => ({ value: row.id, label: row.name })) ?? [];
-  const offeredOptions =
-    inventory.data
-      ?.filter(isOfferInventoryAvailable)
-      .map((row) => ({ value: row.id, label: inventoryLabel(row) })) ?? [];
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        render: (isChosen: boolean) => (
+          <ItemRow item={row} kind={tradeItemKind(row)} isOpen={isChosen} />
+        ),
+      })) ?? [];
+  const offeredOptions = stackOptions(
+    inventory.data?.filter((row) => row.quantity > 0) ?? [],
+    offerBlockReason,
+  );
   return (
     <Dialog
       open={isOpen}
@@ -331,6 +340,11 @@ export function NewOfferDialog({
                         emptyText={wantedEmpty}
                       />
                     </FormControl>
+                    {requested && (
+                      <div className="bg-card text-card-foreground rounded-[12px] border px-[12px] py-[2px]">
+                        <ItemRow item={requested} kind={tradeItemKind(requested)} />
+                      </div>
+                    )}
                     <FormMessage aria-live="polite" />
                   </FormItem>
                 )}
@@ -397,6 +411,12 @@ export function NewOfferDialog({
                             emptyText="No tradeable items found. Kessen cards trade through auctions."
                           />
                         </FormControl>
+                        {offered && (
+                          <ChosenStack
+                            stack={offered}
+                            reason={offerBlockReason(offered)}
+                          />
+                        )}
                         <FormMessage aria-live="polite" />
                       </FormItem>
                     )}
@@ -433,7 +453,7 @@ export function NewOfferDialog({
                   {error}
                 </p>
               )}
-              <Button type="submit" disabled={create.isPending}>
+              <Button type="submit" className={MAIN_ACTION} disabled={create.isPending}>
                 {create.isPending
                   ? "Posting…"
                   : offerType === "REQUEST"
@@ -507,25 +527,23 @@ function OfferCard({
     },
     onError: (error) => setError(error.message),
   });
-  const available = inventory.filter(
-    (row) =>
-      isOfferInventoryAvailable(row) &&
-      row.itemId === offer.requestedItemId &&
-      row.quantity >= offer.requestedQuantity &&
-      (row.quantity === offer.requestedQuantity || row.imbuements.length === 0),
+  const matching = inventory.filter(
+    (row) => row.itemId === offer.requestedItemId && row.quantity > 0,
   );
-  const selected = available.find((row) => row.id === suppliedId);
+  const getReason = (row: InventoryItem) =>
+    deliveryBlockReason(row, offer.requestedQuantity);
+  const available = matching.filter((row) => !getReason(row));
+  const selected = matching.find((row) => row.id === suppliedId);
+  const selectedReason = selected ? getReason(selected) : null;
   const isOwner = offer.ownerId === user?.userId;
   const offered = offer.offeredUserItem;
   const offeredName = (offer.offeredItem ?? offered?.item)?.name ?? "Unavailable item";
-  const offeredItem = offered && userItemDisplay(offered);
   return (
     <Card>
       <CardHeader className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base">
-            Wanted: {offer.requestedQuantity.toLocaleString()} ×{" "}
-            {offer.requestedItem?.name ?? "Unavailable item"}
+          <CardTitle className="min-w-0 text-base/[1.25] wrap-break-word">
+            Posted by {offer.owner?.username ?? "Unknown player"}
           </CardTitle>
           <Badge variant="outline">
             {offer.status === "SOLD"
@@ -533,44 +551,15 @@ function OfferCard({
               : capitalizeFirstLetter(offer.status)}
           </Badge>
         </div>
-        <p className="text-muted-foreground text-sm">
-          Posted by {offer.owner?.username ?? "Unknown player"}
-        </p>
       </CardHeader>
       <CardContent className="space-y-4">
-        {offer.requestedItem && (
-          <div className="flex items-center gap-3">
-            <Image
-              src={offer.requestedItem.image}
-              alt={offer.requestedItem.name}
-              width={48}
-              height={48}
-              className="rounded-lg"
-            />
-            <p className="font-semibold">
-              Payment:{" "}
-              {offer.offerType === "REQUEST"
-                ? `${offer.ryo.toLocaleString()} ryo (total)`
-                : `${offer.offeredQuantity?.toLocaleString()} × ${offeredName}`}
-            </p>
-          </div>
-        )}
-        {offeredItem && (
-          <ItemWithEffects
-            item={offeredItem}
-            hideDetails
-            hideData
-            hideEffects
-            imageExtra={
-              offeredItem.itemType !== "MATERIAL" && (
-                <p className="text-muted-foreground text-xs">
-                  Level {offeredItem.level} · Durability {offeredItem.curDurability} /{" "}
-                  {offeredItem.maxDurability}
-                </p>
-              )
-            }
-          />
-        )}
+        <OfferSides
+          offer={offer}
+          wantedLabel="Wanted"
+          paymentLabel={offer.offerType === "REQUEST" ? "Payment" : "Offered"}
+          hasDetails
+          isCompared={offer.status === "ACTIVE" && !isOwner}
+        />
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}
@@ -580,6 +569,7 @@ function OfferCard({
           (isOwner ? (
             <Button
               variant="outline"
+              className={MAIN_ACTION}
               disabled={cancel.isPending}
               onClick={() => cancel.mutate({ offerId: offer.id })}
             >
@@ -592,7 +582,10 @@ function OfferCard({
           ) : (
             <Dialog open={isOpen} onOpenChange={setIsOpen}>
               <DialogTrigger asChild>
-                <Button disabled={(user?.level ?? 0) < AUCTION_HOUSE_MIN_LEVEL}>
+                <Button
+                  className={MAIN_ACTION}
+                  disabled={(user?.level ?? 0) < AUCTION_HOUSE_MIN_LEVEL}
+                >
                   {offer.offerType === "REQUEST"
                     ? "Review & fulfil"
                     : "Review & accept"}
@@ -612,11 +605,18 @@ function OfferCard({
                     .
                   </DialogDescription>
                 </DialogHeader>
-                {offeredItem && (
-                  <div>
-                    <p className="mb-2 font-semibold text-sm">Item you receive</p>
-                    <ItemWithEffects item={offeredItem} hideDates />
-                  </div>
+                <OfferSides
+                  offer={offer}
+                  wantedLabel="You give"
+                  paymentLabel="You receive"
+                />
+                {offered && (
+                  <section className="space-y-3">
+                    <h3 className="text-sm font-semibold">
+                      Details of what you receive
+                    </h3>
+                    <ItemDetails item={offered.item} owned={offered} isCompared />
+                  </section>
                 )}
                 {inventoryLoading ? (
                   <Loader explanation="Loading inventory" />
@@ -628,11 +628,21 @@ function OfferCard({
                     </Button>
                   </p>
                 ) : available.length === 0 ? (
-                  <p>
-                    You need the full quantity in one available, unequipped inventory
-                    stack. Items stored at home, reserved for auction, or being crafted
-                    or imbued are unavailable.
-                  </p>
+                  <>
+                    <p>
+                      You need the full quantity in one stack that you carry and have
+                      not equipped.
+                    </p>
+                    {matching.length > 0 && (
+                      <ul aria-label="Your stacks of this item">
+                        {matching.map((row) => (
+                          <li key={row.id}>
+                            <StackRow stack={row} reason={getReason(row)} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
                 ) : (
                   <>
                     <Label htmlFor={`supply-${offer.id}`}>Item to deliver</Label>
@@ -642,13 +652,10 @@ function OfferCard({
                       value={suppliedId}
                       onChange={setSuppliedId}
                       emptyText="No matching items found. Kessen cards trade through auctions."
-                      options={available.map((row) => ({
-                        value: row.id,
-                        label: inventoryLabel(row),
-                      }))}
+                      options={stackOptions(matching, getReason)}
                     />
                     {selected && (
-                      <ItemWithEffects item={userItemDisplay(selected)} hideDetails />
+                      <ChosenStack stack={selected} reason={selectedReason} />
                     )}
                     {error && (
                       <p role="alert" className="text-destructive text-sm">
@@ -656,7 +663,8 @@ function OfferCard({
                       </p>
                     )}
                     <Button
-                      disabled={!selected || accept.isPending}
+                      className={MAIN_ACTION}
+                      disabled={!selected || !!selectedReason || accept.isPending}
                       onClick={() =>
                         accept.mutate({ offerId: offer.id, userItemId: suppliedId })
                       }
@@ -677,6 +685,76 @@ function OfferCard({
   );
 }
 
+/** What an offer asks for and what it gives for it, side by side. */
+function OfferSides({
+  offer,
+  wantedLabel,
+  paymentLabel,
+  hasDetails,
+  isCompared,
+}: {
+  offer: Offer;
+  wantedLabel: string;
+  paymentLabel: string;
+  /** The tiles open a window about their item. */
+  hasDetails?: boolean;
+  /** That window compares the offered item with what the viewer wears. */
+  isCompared?: boolean;
+}) {
+  const offered = offer.offeredUserItem;
+  const offeredItem = offered?.item ?? offer.offeredItem;
+  return (
+    <dl className="grid grid-cols-2 gap-[12px]">
+      <div className="flex min-w-0 flex-col gap-[6px]">
+        <dt className="text-sm font-semibold">{wantedLabel}</dt>
+        <dd className="flex-1">
+          {offer.requestedItem ? (
+            <TradeTile
+              item={offer.requestedItem}
+              quantity={offer.requestedQuantity}
+              hasDetails={hasDetails}
+            />
+          ) : (
+            "Unavailable item"
+          )}
+        </dd>
+      </div>
+      <div className="flex min-w-0 flex-col gap-[6px]">
+        <dt className="text-sm font-semibold">{paymentLabel}</dt>
+        <dd className="flex-1">
+          {offer.offerType === "REQUEST" ? (
+            <>
+              <RyoAmount
+                amount={offer.ryo}
+                className="min-w-0 shrink flex-wrap text-lg wrap-anywhere"
+              />
+              {offer.requestedQuantity > 1 && (
+                <p className="text-muted-foreground text-sm">
+                  {(offer.ryo / offer.requestedQuantity).toLocaleString(undefined, {
+                    maximumFractionDigits: 2,
+                  })}{" "}
+                  ryo each
+                </p>
+              )}
+            </>
+          ) : offeredItem ? (
+            <TradeTile
+              item={offeredItem}
+              stack={offered ?? undefined}
+              quantity={offer.offeredQuantity ?? 1}
+              hasDetails={hasDetails}
+              isCompared={isCompared}
+            />
+          ) : (
+            "Unavailable item"
+          )}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+/** A button that names the chosen item and opens the list to choose it from. */
 function OfferItemPicker({
   label,
   value,
@@ -688,12 +766,13 @@ function OfferItemPicker({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  options: ItemOption[];
   /** Shown when nothing matches the search, e.g. where cards are excluded. */
   emptyText?: string | ((query: string) => ReactNode);
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const chosen = options.find((option) => option.id === value)?.name;
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
@@ -703,59 +782,31 @@ function OfferItemPicker({
           variant="outline"
           role="combobox"
           aria-expanded={isOpen}
-          aria-label={label}
-          className="w-full justify-between"
+          aria-label={chosen ? `${label}, chosen: ${chosen}` : label}
+          className="w-full justify-between pointer-coarse:h-[44px]"
         >
-          <span className="truncate">
-            {options.find((row) => row.value === value)?.label ?? label}
-          </span>
+          <span className="truncate">{chosen ?? label}</span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[min(24rem,85vw)] p-0">
-        <Command>
-          <CommandInput
-            placeholder="Search items…"
-            value={query}
-            onValueChange={setQuery}
-          />
-          <CommandList>
-            <CommandEmpty>
-              {typeof emptyText === "function" ? emptyText(query) : emptyText}
-            </CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => (
-                <CommandItem
-                  key={option.value}
-                  value={option.label}
-                  keywords={[option.label]}
-                  onSelect={() => {
-                    onChange(option.value);
-                    setIsOpen(false);
-                  }}
-                >
-                  <Check
-                    className={`mr-2 h-4 w-4 ${value === option.value ? "opacity-100" : "opacity-0"}`}
-                  />
-                  {option.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[min(18rem,85vw)] p-0">
+        <ItemOptionList
+          options={options}
+          value={value}
+          placeholder="Search items…"
+          emptyText={typeof emptyText === "function" ? emptyText(query) : emptyText}
+          query={query}
+          onQueryChange={setQuery}
+          onSelect={(id) => {
+            onChange(id);
+            setQuery("");
+            setIsOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
   );
 }
-
-const inventoryLabel = (row: InventoryItem) =>
-  `${row.item.name} × ${row.quantity.toLocaleString()} · level ${row.level} · durability ${row.durability} · ${row.id.slice(-5)}`;
-const isOfferInventoryAvailable = (row: InventoryItem) =>
-  isOfferTradeableItem(row.item) &&
-  row.quantity > 0 &&
-  row.equipped === "NONE" &&
-  isEquippableUserItem(row) &&
-  !isImbuing(row);
 
 type OfferType = "REQUEST" | "TRADE";
 type Offer = RouterOutputs["auction"]["getAuctionOffers"]["data"][number];

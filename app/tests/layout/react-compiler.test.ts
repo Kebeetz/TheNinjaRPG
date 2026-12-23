@@ -103,6 +103,15 @@ const targets = [
   ["layout/items/useWornComparison.ts", ["useWornComparison"]],
   ["layout/items/FilterWindow.tsx", ["FilterWindow"]],
   ["layout/items/ScrollStrip.tsx", ["ScrollStrip"]],
+  [
+    "screens/auctionhouse/TradeItems.tsx",
+    ["ItemOptionList", "StackRow", "Upgrades", "ChosenStack", "TradeTile"],
+  ],
+  ["screens/auctionhouse/NewListingDialog.tsx", ["NewAuctionListingDialog"]],
+  [
+    "screens/auctionhouse/Offers.tsx",
+    ["AuctionOffers", "NewOfferDialog", "OfferCard", "OfferSides", "OfferItemPicker"],
+  ],
   ["layout/travel/StealthControls.tsx", ["StealthControls"]],
   ["screens/travel/TravelView.tsx", ["TravelView", "TravelMapControls"]],
   ["screens/bank/BankScreen.tsx", ["BankScreen"]],

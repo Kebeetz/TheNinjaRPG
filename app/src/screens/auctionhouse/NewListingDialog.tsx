@@ -5,16 +5,8 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
-import { api, type RouterOutputs } from "@/app/_trpc/client";
+import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -48,16 +40,19 @@ import {
   AUCTION_LISTING_TYPES,
   AUCTION_SALES_TAX_PERCENT,
 } from "@/drizzle/constants";
+import type { UserItemWithRelations } from "@/drizzle/schema";
 import { useKessenCardMoves } from "@/hooks/kessen/useKessenHubCache";
-import ContentImage from "@/layout/ContentImage";
-import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import Loader from "@/layout/Loader";
 import UserSearchSelect from "@/layout/UserSearchSelect";
-import { isImbuing } from "@/libs/item";
 import { getAuctionSellerPayout, hasAuctionPriceBounds } from "@/libs/itemEconomy";
-import { cn } from "@/libs/shadui";
 import { showMutationToast } from "@/libs/toast";
 import { formatAuctionCurrency } from "@/screens/auctionhouse/format";
+import {
+  ChosenStack,
+  ItemOptionList,
+  listingBlockReason,
+  stackOptions,
+} from "@/screens/auctionhouse/TradeItems";
 import { useUserPicker } from "@/utils/search";
 import type { CreateAuctionListingSchema } from "@/validators/auction";
 import {
@@ -146,25 +141,13 @@ export const NewAuctionListingDialog: React.FC<{
     return () => clearTimeout(timer);
   }, [isOpen, dropdownOpen]);
 
-  const filteredItems =
-    userItems?.filter((item) => {
-      return (
-        item.item?.canBeTraded &&
-        item.equipped === "NONE" &&
-        (!item.craftingFinishedAt || new Date(item.craftingFinishedAt) < new Date()) &&
-        !item.isInAuction &&
-        !isImbuing(item)
-      );
-    }) || [];
+  const stacks = userItems?.filter((row) => row.quantity > 0) ?? [];
 
   // Kessen cards list after other goods, Forbidden variants after their base cards.
-  const filteredItemsForDropdown = filteredItems
-    .filter((userItem) => {
-      const name = (userItem.item?.name || "").trim().toLowerCase();
-      const search = itemSearchTerm.trim().toLowerCase();
-      return name.includes(search);
-    })
-    .sort((a, b) => listingOrder(a.item) - listingOrder(b.item));
+  const itemOptions = stackOptions(
+    [...stacks].sort((a, b) => listingOrder(a.item) - listingOrder(b.item)),
+    listingBlockReason,
+  );
 
   const { mutate: createListing, isPending: isCreating } =
     api.auction.createAuctionListing.useMutation({
@@ -206,7 +189,7 @@ export const NewAuctionListingDialog: React.FC<{
   });
 
   // Get the selected item to check if it's stackable
-  const selectedItem = filteredItems.find((item) => item.id === watchedUserItemId);
+  const selectedItem = stacks.find((item) => item.id === watchedUserItemId);
   const [watchedQuantity, watchedStartingPrice] = useWatch({
     control: createForm.control,
     name: ["quantity", "startingPrice"],
@@ -260,7 +243,8 @@ export const NewAuctionListingDialog: React.FC<{
   // Open on a stack sent from elsewhere once the inventory read on this visit says it
   // can be listed; a cached inventory can predate the stack (a split or a new card).
   const initialListable =
-    !!initialUserItemId && filteredItems.some((row) => row.id === initialUserItemId);
+    !!initialUserItemId &&
+    stacks.some((row) => row.id === initialUserItemId && !listingBlockReason(row));
   useEffect(() => {
     if (!initialUserItemId || !userItems || !isInventoryFresh) return;
     if (initialListable) {
@@ -352,14 +336,15 @@ export const NewAuctionListingDialog: React.FC<{
                           readOnly
                           onFocus={openDropdown}
                           onClick={openDropdown}
-                          className="mb-2 w-full cursor-text border border-input bg-background text-left font-semibold text-foreground placeholder:font-bold placeholder:text-muted-foreground"
+                          className="border-input bg-background text-foreground placeholder:text-muted-foreground mb-2 w-full cursor-text border text-left font-semibold placeholder:font-bold pointer-coarse:h-[44px]"
                         />
                       </FormControl>
                     </PopoverTrigger>
                     {selectedItem && (
-                      <div className="flex items-center gap-2 rounded-md border bg-card p-1.5">
-                        <ListingItemLabel userItem={selectedItem} />
-                      </div>
+                      <ChosenStack
+                        stack={selectedItem}
+                        reason={listingBlockReason(selectedItem)}
+                      />
                     )}
                     {affectedDecks.length > 0 && (
                       <p className="text-sm text-amber-800 dark:text-amber-300">
@@ -370,58 +355,26 @@ export const NewAuctionListingDialog: React.FC<{
                     )}
 
                     <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0">
-                      <Command shouldFilter={false}>
-                        <CommandInput
-                          autoFocus
-                          ref={itemSearchInputRef}
-                          placeholder="Search your items..."
-                          value={itemSearchTerm}
-                          onValueChange={(value) => {
-                            if (field.value) {
-                              field.onChange("");
-                            }
-                            setItemSearchTerm(value);
-                          }}
-                          className="h-9"
-                        />
-                        <CommandList
-                          className="max-h-[300px] w-full overflow-y-auto"
-                          onWheel={(e) => {
-                            const LINE_HEIGHT = 18;
-                            const PAGE_HEIGHT = e.currentTarget.clientHeight;
-                            const delta =
-                              e.deltaMode === 1
-                                ? e.deltaY * LINE_HEIGHT
-                                : e.deltaMode === 2
-                                  ? e.deltaY * PAGE_HEIGHT
-                                  : e.deltaY;
-                            e.currentTarget.scrollTop += delta;
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }}
-                        >
-                          {filteredItemsForDropdown.length === 0 ? (
-                            <CommandEmpty>No items found</CommandEmpty>
-                          ) : (
-                            <CommandGroup>
-                              {filteredItemsForDropdown.map((userItem) => (
-                                <CommandItem
-                                  key={userItem.id}
-                                  value={userItem.id}
-                                  onSelect={() => {
-                                    ignoreNextPopoverOpenRef.current = true;
-                                    field.onChange(userItem.id);
-                                    setItemSearchTerm("");
-                                    setDropdownOpen(false);
-                                  }}
-                                >
-                                  <ListingItemLabel userItem={userItem} />
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          )}
-                        </CommandList>
-                      </Command>
+                      <ItemOptionList
+                        options={itemOptions}
+                        value={field.value}
+                        inputRef={itemSearchInputRef}
+                        placeholder="Search your items..."
+                        emptyText="No items found"
+                        query={itemSearchTerm}
+                        onQueryChange={(value) => {
+                          if (field.value) {
+                            field.onChange("");
+                          }
+                          setItemSearchTerm(value);
+                        }}
+                        onSelect={(userItemId) => {
+                          ignoreNextPopoverOpenRef.current = true;
+                          field.onChange(userItemId);
+                          setItemSearchTerm("");
+                          setDropdownOpen(false);
+                        }}
+                      />
                     </PopoverContent>
                   </Popover>
 
@@ -700,36 +653,6 @@ export const NewAuctionListingDialog: React.FC<{
   );
 };
 
-/** An inventory stack in the listing picker: art, name, rarity, kind and stack size. */
-function ListingItemLabel({ userItem }: { userItem: ListingPickerItem }) {
-  const { item } = userItem;
-  const isCard = item.itemType === "CARD";
-  const isForbidden = isCard && item.cardData?.variant === "FORBIDDEN";
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="relative h-8 w-8 shrink-0">
-        <ContentImage
-          image={item.image}
-          alt=""
-          rarity={item.rarity}
-          className="h-8 w-8"
-        />
-      </span>
-      <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate font-semibold">{item.name}</span>
-        <span className={cn("block text-xs", rarityTextClass[item.rarity])}>
-          {rarityLabel[item.rarity]}
-          {isCard ? (isForbidden ? " Forbidden card" : " Kessen card") : ""}
-          {userItem.quantity > 1 ? ` · ×${userItem.quantity}` : ""}
-          {userItem.imbuements.length > 0
-            ? ` · ${userItem.imbuements.length} imbuement${userItem.imbuements.length === 1 ? "" : "s"}`
-            : ""}
-        </span>
-      </span>
-    </span>
-  );
-}
-
 /** "Minimum 20,000 ryo per card.", with the maximum when the item has one. */
 const priceBoundsLine = (
   minimum: number | null | undefined,
@@ -747,9 +670,5 @@ const priceBoundsLine = (
 };
 
 /** Other goods first, then Kessen cards, then their Forbidden variants. */
-const listingOrder = (item: ListingPickerItem["item"]) =>
+const listingOrder = (item: UserItemWithRelations["item"]) =>
   item.itemType !== "CARD" ? 0 : item.cardData?.variant === "FORBIDDEN" ? 2 : 1;
-
-type ListingPickerItem = NonNullable<
-  RouterOutputs["item"]["getUserItemsWithVariants"]
->[number];
