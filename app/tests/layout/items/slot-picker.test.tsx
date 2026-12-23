@@ -34,7 +34,7 @@ const gear = (
     item: {
       id: `item-${id}`,
       name: id,
-      image: null,
+      image: `/${id}.webp`,
       rarity,
       itemType: "WEAPON",
       slot: "HAND",
@@ -195,6 +195,7 @@ it("disables equip and unequip while a change is saving", () => {
 it("keeps each row's art inside its box", () => {
   renderPicker();
   // Item art positions itself absolutely; its box must be the containing block.
-  const art = screen.getByText("Raijin Tanto art").parentElement;
-  expect(art?.className).toContain("relative");
+  const box = screen.getByText("Raijin Tanto art").closest(".relative");
+  expect(box?.className).toContain("overflow-hidden");
+  expect(box?.className).toContain("h-11");
 });
