@@ -3,6 +3,7 @@ import {
   formatClockTime,
   formatDateTime,
   formatHoursMinutes,
+  formatWorkTime,
   getLocalDateStringMonthsAgo,
   getTimeLeftStr,
 } from "@/utils/time";
@@ -40,6 +41,17 @@ describe("formatHoursMinutes", () => {
   it("carries rounded minutes into the hour", () => {
     expect(formatHoursMinutes(3599)).toBe("1h");
     expect(formatHoursMinutes(7199)).toBe("2h");
+  });
+});
+
+describe("formatWorkTime", () => {
+  it.each([
+    [90, "1m 30s"],
+    [3599, "59m 59s"],
+    [3600, "1h"],
+    [6500, "1h 49m"],
+  ])("formats %p seconds as %s", (seconds, text) => {
+    expect(formatWorkTime(seconds)).toBe(text);
   });
 });
 

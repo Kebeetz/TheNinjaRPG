@@ -27,6 +27,7 @@ import ContentBox from "@/layout/ContentBox";
 import { REVEAL_CONTENT_BOX_CONTROLS } from "@/layout/ContentBoxHeaderActions";
 import Countdown from "@/layout/Countdown";
 import { CraftingServices } from "@/layout/CraftingServices";
+import { RecipeBook } from "@/layout/crafting/RecipeBook";
 import Image from "@/layout/Image";
 import Loader from "@/layout/Loader";
 import NavTabs from "@/layout/NavTabs";
@@ -37,7 +38,6 @@ import { ProfessionTask } from "@/layout/ProfessionTask";
 import { SupplyRequest } from "@/layout/SupplyRequest";
 import { SystemIntroBanner } from "@/layout/SystemIntroBanner";
 import { showMutationToast } from "@/libs/toast";
-import { RecipeList } from "@/screens/manual/crafting_recipes/CraftingRecipesScreen";
 import { canChangeContent } from "@/utils/permissions";
 import {
   getDaysHoursMinutesSeconds,
@@ -146,7 +146,7 @@ function OccupationTabs() {
     </div>
   );
   if (tab === "recipes")
-    return <RecipeList navigation={navigation} recipes={recipes} />;
+    return <RecipeBook navigation={navigation} recipes={recipes} />;
   if (tab === "tasks") return <ProfessionTask navigation={navigation} />;
   if (tab === "supplies") return <SupplyRequest navigation={navigation} />;
   return tab === "services" ? (

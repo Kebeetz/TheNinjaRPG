@@ -357,6 +357,12 @@ export const formatExactLength = (totalSeconds: number): string => {
   return shown.map(([count, unit]) => `${count}${unit}`).join(" ") || "0s";
 };
 
+/** How long work or an effect takes: exact under an hour ("5m 30s"), then "1h 49m". */
+export const formatWorkTime = (totalSeconds: number): string =>
+  totalSeconds < HOUR_S
+    ? formatSecondsToTimeDisplay(totalSeconds)
+    : formatHoursMinutes(totalSeconds);
+
 /** Compact length that counts days from one day up ("3d 4h"), else as `formatHoursMinutes`. */
 export const formatDaysHours = (totalSeconds: number): string => {
   if (totalSeconds < DAY_S) return formatHoursMinutes(totalSeconds);

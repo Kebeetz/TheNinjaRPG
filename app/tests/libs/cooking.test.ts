@@ -16,7 +16,13 @@ import {
   nonCombatConsume,
 } from "@/libs/item";
 
-import { DecreaseCraftingTime } from "@/validators/combat";
+import {
+  DecreaseCraftingTime,
+  DecreasePoolCostTag,
+  IncreaseDamageGivenTag,
+  IncreaseRegenerationTag,
+  IncreaseStatTag,
+} from "@/validators/combat";
 
 describe("Cooking progression", () => {
   it("shows a timed crafting reduction with its actual percentage", () => {
@@ -25,7 +31,33 @@ describe("Cooking progression", () => {
         effects: [DecreaseCraftingTime.parse({ power: 12.5 })],
         mealDurationSeconds: 120,
       }),
-    ).toBe("decrease crafting time by 12.5% for 120s");
+    ).toBe("Faster crafting 12.5%, for 2m");
+  });
+  it("describes a combat meal by its real power, not its authored description", () => {
+    const describeMeal = (effect: Item["effects"][number]) =>
+      describeMealEffect({ effects: [effect], mealDurationSeconds: 10_800 });
+    expect(
+      describeMeal(
+        IncreaseDamageGivenTag.parse({
+          power: 5,
+          powerPerLevel: 1,
+          rounds: 3,
+          calculation: "percentage",
+          description: "Increases the power of your damage by 3.",
+        }),
+      ),
+    ).toBe("Damage given +5%, for 3h");
+    expect(
+      describeMeal(IncreaseStatTag.parse({ power: 5, calculation: "percentage" })),
+    ).toBe("Stat +5% for offence and defence, for 3h");
+    expect(describeMeal(IncreaseRegenerationTag.parse({ power: 10 }))).toBe(
+      "Regeneration +10%, for 3h",
+    );
+    expect(describeMeal(IncreaseRegenerationTag.parse({ power: 0 }))).toBe("Lasts 3h");
+    // This tag has rounds even where none are stored; a meal runs on the clock.
+    expect(
+      describeMeal(DecreasePoolCostTag.parse({ power: 5, poolsAffected: ["Chakra"] })),
+    ).toBe("Pool cost \u22125% chakra, for 3h");
   });
   it.each([
     [0, 1, "Apprentice Cook"],

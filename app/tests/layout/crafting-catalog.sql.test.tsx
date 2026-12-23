@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { eq } from "drizzle-orm";
-import * as client from "@/app/_trpc/client";
 import { CRAFTING_TIMES_MINS, SHRINE_BOOST_BASE_PERC } from "@/drizzle/constants";
 import {
   craftingRequirement,
@@ -17,7 +16,7 @@ import { getCraftingRank } from "@/libs/crafting";
 import { fetchUserItems } from "@/routers/item";
 import { occupationRouter } from "@/routers/occupation";
 import { fetchUpdatedUser } from "@/routers/profile";
-import { formatSecondsToTimeDisplay } from "@/utils/time";
+import { formatWorkTime } from "@/utils/time";
 import * as userContext from "@/utils/UserContext";
 import { DecreaseCookingTime, DecreaseCraftingTime } from "@/validators/combat";
 import { insertItems, insertUserItems, insertUsers } from "../setup/factories";
@@ -140,8 +139,7 @@ describeWithDatabase("CraftingCatalog shrine duration preview", () => {
         isQueueFull={false}
       />,
     );
-    fireEvent.click(view.getByText("Weapons"));
-    fireEvent.click(view.getByRole("button", { name: "Crafted blade" }));
+    fireEvent.click(view.getByRole("button", { name: /^Crafted blade/ }));
 
     const startedAt = Date.now();
     const result = await callerForDatabase(occupationRouter, "crafter", db).craftItem({
@@ -167,7 +165,7 @@ describeWithDatabase("CraftingCatalog shrine duration preview", () => {
       completedAt + seconds * 1000,
     );
     expect(view.getByText("Total Crafting Time:").parentElement?.textContent).toBe(
-      `Total Crafting Time:${formatSecondsToTimeDisplay(seconds)}`,
+      `Total Crafting Time:${formatWorkTime(seconds)}`,
     );
   });
 });

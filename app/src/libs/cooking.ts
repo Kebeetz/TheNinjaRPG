@@ -1,12 +1,11 @@
 import { COOKING_RANKS } from "@/drizzle/constants";
 import type { Item } from "@/drizzle/schema";
-import { TAG_LABELS } from "@/libs/combat/tagLabels";
-import { getStatTypeLabels } from "@/libs/combat/util";
 import { getFarmingLevel } from "@/libs/farming";
+import { effectText, mealEffectRows } from "@/libs/itemStats";
 import { calcLevelRequirements } from "@/libs/profile";
 import { calculatePercent } from "@/utils/math";
-import { reduceActivitySeconds } from "@/utils/time";
-import { isActivityTimeReduction } from "@/validators/combat";
+import { formatWorkTime, reduceActivitySeconds } from "@/utils/time";
+import type { ZodAllTags } from "@/validators/combat";
 
 /** Cooking levels use the existing Farming experience curve. */
 export const getCookingLevel = getFarmingLevel;
@@ -72,20 +71,14 @@ export const getCookingExperience = (
   territoryBoost = 0,
 ) => Math.floor(cookingExperience * meals * (1 + territoryBoost));
 
-/** Human-readable recipe bonus and duration. */
+/** What a meal does and for how long: "Damage given +5%, for 1h". */
 export const describeMealEffect = (
   meal: Pick<Item, "effects" | "mealDurationSeconds">,
-) =>
-  `${meal.effects
-    .map((effect) => {
-      if (effect.type === "increaseregeneration")
-        return `Regeneration +${effect.power}${effect.calculation === "percentage" ? "%" : ""}`;
-      if (effect.type === "increasestat") {
-        const stats = [...getStatTypeLabels(effect), ...(effect.generalTypes ?? [])];
-        return `${stats.join(", ")} +${effect.power}${effect.calculation === "percentage" ? "%" : ""}`;
-      }
-      if (isActivityTimeReduction(effect))
-        return `${TAG_LABELS[effect.type]} by ${effect.power}%`;
-      return effect.description;
-    })
-    .join(" · ")} for ${meal.mealDurationSeconds}s`;
+) => {
+  const titles = mealEffectRows(meal.effects as ZodAllTags[]).map(
+    (row) => effectText(row).title,
+  );
+  const time = formatWorkTime(meal.mealDurationSeconds);
+  // Effects without power give nothing to name.
+  return titles.length > 0 ? `${titles.join(", ")}, for ${time}` : `Lasts ${time}`;
+};

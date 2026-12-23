@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { RouterOutputs } from "@/app/_trpc/client";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Progress } from "@/components/ui/progress";
 import { MAX_COOKING_BATCHES } from "@/drizzle/constants";
@@ -13,6 +13,8 @@ import { useRefreshAt } from "@/hooks/useRefreshAt";
 import { ActiveTimedBuffs } from "@/layout/ActiveTimedBuffs";
 import ContentBox from "@/layout/ContentBox";
 import ContentImage from "@/layout/ContentImage";
+import { RecipeBrowser } from "@/layout/crafting/RecipeBrowser";
+import { RecipeDetails } from "@/layout/crafting/RecipeDetails";
 import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
@@ -26,12 +28,14 @@ import {
   getCookingRankProgress,
   getCookingSeconds,
 } from "@/libs/cooking";
-import { getTotalItemQuantity } from "@/libs/crafting";
+import { effectText, mealEffectRows } from "@/libs/itemStats";
+import { affordableBatches, recipeEntries } from "@/libs/recipes";
 import { getTerritoryWarBoost } from "@/libs/territoryWar";
 import { showMutationToast } from "@/libs/toast";
-import { formatSecondsToTimeDisplay } from "@/utils/time";
+import { formatWorkTime } from "@/utils/time";
 import { useRequiredUserData } from "@/utils/UserContext";
 import { countBoostingShrines, getShrineBoost } from "@/utils/village";
+import type { ZodAllTags } from "@/validators/combat";
 
 /** Recipe selection, batch production, Cooking progression, and active meal effects. */
 export default function Kitchen({ image }: { image?: string }) {
@@ -48,12 +52,13 @@ export default function Kitchen({ image }: { image?: string }) {
   useActivityBonusRefresh(user, () => {
     void utils.profile.getUser.invalidate();
   });
-  const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [batches, setBatches] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
   const inFlight = useRef(false);
-  const recipeTriggerRef = useRef<HTMLButtonElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+  // Closing the window gives the focus to the recipe's tile, or to the message once it cooks.
+  const returnFocusRef = useRef<HTMLElement>(null);
   const recipes = api.occupation.getCookingRecipes.useQuery();
   const inventory = api.item.getUserItems.useQuery();
   const queue = api.occupation.getCraftingQueue.useQuery();
@@ -93,6 +98,7 @@ export default function Kitchen({ image }: { image?: string }) {
         void updateUser(result, { revision: context.user });
       setMessage(result.message);
       if (result.success) {
+        returnFocusRef.current = messageRef.current;
         setSelectedId("");
         setBatches(1);
         await Promise.all([
@@ -128,11 +134,8 @@ export default function Kitchen({ image }: { image?: string }) {
   const isFull = (active ? 1 : 0) + waiting.length >= (queue.data?.capacity ?? 1);
   const validQuantity =
     Number.isInteger(batches) && batches >= 1 && batches <= MAX_COOKING_BATCHES;
-  const hasIngredients = selected?.craftingRequirements.every(
-    (requirement) =>
-      getTotalItemQuantity(inventory.data ?? [], requirement.requirementItemId) >=
-      requirement.quantity * batches,
-  );
+  const hasIngredients =
+    !!selected && affordableBatches(selected, inventory.data ?? []) >= batches;
   const shrineBoost = getShrineBoost(
     countBoostingShrines(user?.village?.sectors),
     "Crafting",
@@ -157,27 +160,36 @@ export default function Kitchen({ image }: { image?: string }) {
               : !hasIngredients
                 ? "Missing ingredients"
                 : null;
-  /** Checks whether one recipe batch lacks a usable ingredient. */
-  const isMissingIngredients = (recipe: NonNullable<typeof recipes.data>[number]) =>
-    recipe.craftingRequirements.some(
-      (requirement) =>
-        getTotalItemQuantity(inventory.data ?? [], requirement.requirementItemId) <
-        requirement.quantity,
-    );
+  const entries = recipeEntries(recipes.data ?? [], inventory.data ?? [], (recipe) =>
+    recipe.craftingRequirements.length === 0
+      ? "Recipe unavailable"
+      : level < recipe.cookingMinLevel
+        ? `Requires Cooking level ${recipe.cookingMinLevel}`
+        : null,
+  );
   // Recipes this player could cook now if they had the ingredients.
-  const unlockedRecipes =
-    recipes.data?.filter(
-      (recipe) =>
-        recipe.craftingRequirements.length > 0 && level >= recipe.cookingMinLevel,
-    ) ?? [];
+  const unlockedRecipes = entries.filter(({ lock }) => !lock);
   // Meals need crops, which come from the farm or the Auction House, not from shops.
   const needsIngredients =
     unlockedRecipes.length > 0 &&
-    unlockedRecipes.every((recipe) => isMissingIngredients(recipe));
-  const filtered =
-    recipes.data?.filter((recipe) =>
-      recipe.name.toLowerCase().includes(search.toLowerCase()),
-    ) ?? [];
+    unlockedRecipes.every(({ status }) => status === "missing");
+  /** Time and XP of a job, with the bonuses active now. */
+  const timeOf = (recipe: MealRecipe, count: number) =>
+    formatWorkTime(
+      getCookingSeconds(
+        recipe,
+        count,
+        shrineBoost,
+        territoryWarBoost,
+        cookingReductionPercent,
+      ),
+    );
+  const experienceOf = (recipe: MealRecipe, count: number) =>
+    getCookingExperience(
+      recipe.cookingExperience,
+      count * recipe.cookingOutputQuantity,
+      territoryWarBoost,
+    );
 
   if (!user || recipes.isPending || inventory.isPending || queue.isPending)
     return <Loader explanation="Loading kitchen" />;
@@ -201,7 +213,7 @@ export default function Kitchen({ image }: { image?: string }) {
     <div className="space-y-4">
       <ContentBox
         title="Your Kitchen"
-        subtitle={`${progress.rank.title} · Cooking level ${level}`}
+        subtitle={`${progress.rank.title}, Cooking level ${level}`}
         topRightContent={
           image ? (
             <ContentImage
@@ -259,16 +271,17 @@ export default function Kitchen({ image }: { image?: string }) {
       />
       <ActiveTimedBuffs />
       <ContentBox title="Meal Recipes" subtitle="Prepare a meal">
-        <Input
-          aria-label="Search meal recipes"
-          placeholder="Search recipes"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <div ref={messageRef} tabIndex={-1} className="outline-none">
+          {message && !selected && (
+            <p role="status" className="pb-3 text-sm">
+              {message}
+            </p>
+          )}
+        </div>
         {needsIngredients && (
           <div
             role="note"
-            className="mt-3 flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+            className="mb-3 flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
           >
             <p className="grow">
               You are missing ingredients for every recipe. Meals need crops: plant,
@@ -285,80 +298,31 @@ export default function Kitchen({ image }: { image?: string }) {
             </div>
           </div>
         )}
-        {filtered.length === 0 && (
-          <p className="py-4 text-muted-foreground">No meal recipes available.</p>
-        )}
-        <div className="my-3 grid gap-3 sm:grid-cols-2">
-          {filtered.map((recipe) => {
-            const locked = level < recipe.cookingMinLevel;
-            const missing = isMissingIngredients(recipe);
-            return (
-              <button
-                type="button"
-                key={recipe.id}
-                aria-haspopup="dialog"
-                className={`rounded border p-3 text-left ${selectedId === recipe.id ? "border-primary bg-primary/10" : "border-border hover:bg-muted"}`}
-                onClick={(event) => {
-                  recipeTriggerRef.current = event.currentTarget;
-                  setSelectedId(recipe.id);
-                  setBatches(1);
-                  setMessage(null);
-                }}
-              >
-                <div className="flex items-center gap-3">
-                  <ContentImage
-                    image={recipe.image}
-                    alt={recipe.name}
-                    className="h-14 w-14 rounded object-cover"
-                  />
-                  <div>
-                    <p className="font-bold">{recipe.name}</p>
-                    <p className="text-xs">
-                      {recipe.rarity} · Cooking level {recipe.cookingMinLevel}
-                    </p>
-                  </div>
-                </div>
-                <p className="mt-2 text-sm">{describeMealEffect(recipe)}</p>
-                <p className="mt-1 text-xs">
-                  {recipe.cookingOutputQuantity} meals ·{" "}
-                  {formatSecondsToTimeDisplay(
-                    getCookingSeconds(
-                      recipe,
-                      1,
-                      shrineBoost,
-                      territoryWarBoost,
-                      cookingReductionPercent,
-                    ),
-                  )}{" "}
-                  ·{" "}
-                  {getCookingExperience(
-                    recipe.cookingExperience,
-                    recipe.cookingOutputQuantity,
-                    territoryWarBoost,
-                  )}{" "}
-                  XP (current bonuses)
-                </p>
-                <p className="mt-1 text-xs">
-                  {recipe.craftingRequirements.length === 0
-                    ? "Recipe unavailable"
-                    : locked
-                      ? `Locked: requires Cooking level ${recipe.cookingMinLevel}`
-                      : missing
-                        ? "Missing ingredients"
-                        : "Ready to cook"}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-        {message && !selected && (
-          <p role="status" className="mt-3 text-sm">
-            {message}
-          </p>
-        )}
+        <RecipeBrowser
+          entries={entries}
+          readyLabel="Ready to cook"
+          missingLabel="Missing ingredients"
+          emptyText="No meal recipes available."
+          detailsOf={(recipe) => (
+            <>
+              <span className="block">{describeMealEffect(recipe)}</span>
+              <span className="block">
+                {mealCount(recipe.cookingOutputQuantity)}, {timeOf(recipe, 1)},{" "}
+                {experienceOf(recipe, 1)} XP
+              </span>
+            </>
+          )}
+          onOpen={(recipe, opener) => {
+            returnFocusRef.current = opener;
+            setSelectedId(recipe.id);
+            setBatches(1);
+            setMessage(null);
+          }}
+        />
       </ContentBox>
       <Modal
-        title={selected?.name ?? "Recipe Details"}
+        title="Recipe Details"
+        titleLabel={selected && `Recipe Details: ${selected.name}`}
         isOpen={!!selected}
         setIsOpen={(open) => {
           if (!open && !cook.isPending) {
@@ -366,7 +330,8 @@ export default function Kitchen({ image }: { image?: string }) {
             setBatches(1);
           }
         }}
-        returnFocusRef={recipeTriggerRef}
+        returnFocusRef={returnFocusRef}
+        focusTitleOnOpen
         proceed_label={active || waiting.length ? "Queue meal" : "Start cooking"}
         proceed_loading_label="Preparing…"
         isLoading={cook.isPending}
@@ -380,70 +345,79 @@ export default function Kitchen({ image }: { image?: string }) {
         }}
       >
         {selected && (
-          <div className="space-y-3">
-            <p className="text-sm">{selected.description}</p>
-            <p className="text-sm">{describeMealEffect(selected)}</p>
-            <ul className="text-sm">
-              {selected.craftingRequirements.map((requirement) => {
-                const owned = getTotalItemQuantity(
-                  inventory.data ?? [],
-                  requirement.requirementItemId,
-                );
-                const needed = requirement.quantity * (validQuantity ? batches : 1);
-                return (
-                  <li
-                    key={requirement.id}
-                    className={owned < needed ? "text-red-600" : ""}
-                  >
-                    {requirement.requirementItem?.name ?? "Removed ingredient"}: {owned}{" "}
-                    / {needed}
-                  </li>
-                );
-              })}
-            </ul>
-            <label className="block text-sm" htmlFor="cooking-batches">
-              Batches (each produces {selected.cookingOutputQuantity} meals)
-            </label>
-            <NumberInput
-              id="cooking-batches"
-              value={batches}
-              onValueChange={setBatches}
-              min={1}
-              max={MAX_COOKING_BATCHES}
-              disabled={cook.isPending}
-            />
-            {validQuantity && (
-              <p className="text-sm">
-                Output: {batches * selected.cookingOutputQuantity} meals ·{" "}
-                {formatSecondsToTimeDisplay(
-                  getCookingSeconds(
-                    selected,
-                    batches,
-                    shrineBoost,
-                    territoryWarBoost,
-                    cookingReductionPercent,
-                  ),
-                )}{" "}
-                ·{" "}
-                {getCookingExperience(
-                  selected.cookingExperience,
-                  batches * selected.cookingOutputQuantity,
-                  territoryWarBoost,
-                )}{" "}
-                XP on completion (current bonuses).
+          <RecipeDetails
+            recipe={selected}
+            userItems={inventory.data}
+            batches={validQuantity ? batches : 1}
+            materialsLabel="Ingredients"
+            facts={[
+              { label: "Cooking level:", value: selected.cookingMinLevel },
+              ...(validQuantity
+                ? [
+                    {
+                      label: "Output:",
+                      value: mealCount(batches * selected.cookingOutputQuantity),
+                    },
+                    { label: "Cooking time:", value: timeOf(selected, batches) },
+                    {
+                      label: "Experience when done:",
+                      value: `${experienceOf(selected, batches)} XP`,
+                    },
+                  ]
+                : []),
+            ]}
+            about={
+              <div className="flex flex-col gap-[6px] text-[1.083rem]/[1.38]">
+                {mealEffectRows(selected.effects as ZodAllTags[]).map((row) => {
+                  const { title, text } = effectText(row);
+                  return (
+                    <p key={row.key}>
+                      <b>{title}</b>
+                      {text && `: ${text}`}
+                    </p>
+                  );
+                })}
+                <p>Lasts {formatWorkTime(selected.mealDurationSeconds)}</p>
+                <p className="text-muted-foreground">{selected.description}</p>
+              </div>
+            }
+          >
+            <div className="text-[1.083rem]/[1.31]">
+              <label className="mb-[6px] block font-bold" htmlFor="cooking-batches">
+                Batches (each produces {mealCount(selected.cookingOutputQuantity)})
+              </label>
+              <NumberInput
+                id="cooking-batches"
+                value={batches}
+                onValueChange={setBatches}
+                min={1}
+                max={MAX_COOKING_BATCHES}
+                disabled={cook.isPending}
+                className="w-full pointer-coarse:h-[44px]"
+              />
+              <p className="text-muted-foreground mt-[8px]">
+                Time and XP use your current bonuses.
                 {(active || waiting.length > 0) &&
                   " Queued meals keep passive time reductions from submission; Territory War time and XP bonuses apply when they start."}
               </p>
-            )}
-            {blocked && <p className="text-muted-foreground text-sm">{blocked}</p>}
-            {message && (
-              <p role="status" className="text-sm">
-                {message}
-              </p>
-            )}
-          </div>
+              {blocked && (
+                <p className="mt-[8px] font-bold text-red-700 dark:text-red-400">
+                  {blocked}
+                </p>
+              )}
+              {message && (
+                <p role="status" className="mt-[8px]">
+                  {message}
+                </p>
+              )}
+            </div>
+          </RecipeDetails>
         )}
       </Modal>
     </div>
   );
 }
+
+const mealCount = (count: number) => `${count} ${count === 1 ? "meal" : "meals"}`;
+
+type MealRecipe = RouterOutputs["occupation"]["getCookingRecipes"][number];

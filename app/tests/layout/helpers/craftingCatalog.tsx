@@ -1,12 +1,11 @@
 import { vi } from "bun:test";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 import * as client from "@/app/_trpc/client";
 import * as craftingCache from "@/hooks/useCraftingCacheUpdate";
-import * as combatActions from "@/layout/CombatActions";
-import * as itemWithEffects from "@/layout/ItemWithEffects";
+import * as itemDetails from "@/layout/items/ItemDetails";
 import * as modal from "@/layout/Modal";
 
-/** Flatten the catalog's modal and selectors; restored by `vi.restoreAllMocks()`. */
+/** Flatten the catalog's modal and leave out item details; restored by `vi.restoreAllMocks()`. */
 export const stubCraftingCatalog = () => {
   stubCraftingCache();
   Object.assign(vi.spyOn(client, "api" as never), {
@@ -40,18 +39,7 @@ export const stubCraftingCatalog = () => {
         </div>
       ) : null,
   );
-  vi.spyOn(combatActions, "ActionSelector").mockImplementation(
-    ({ items, onClick }: ComponentProps<typeof combatActions.ActionSelector>) => (
-      <>
-        {items?.map((entry) => (
-          <button key={entry.id} type="button" onClick={() => onClick(entry.id)}>
-            {entry.name}
-          </button>
-        ))}
-      </>
-    ),
-  );
-  vi.spyOn(itemWithEffects, "default").mockImplementation(() => null);
+  vi.spyOn(itemDetails, "ItemDetails").mockImplementation(() => null);
 };
 
 /** Replace the craft's cache reconciliation, whose query keys need the real tRPC proxy. */

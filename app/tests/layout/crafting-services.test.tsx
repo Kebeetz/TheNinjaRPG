@@ -22,6 +22,7 @@ import * as contentBox from "@/layout/ContentBox";
 import { REVEAL_CONTENT_BOX_CONTROLS } from "@/layout/ContentBoxHeaderActions";
 import * as filtering from "@/layout/ContentFiltering";
 import { CraftForMe, CraftingServices } from "@/layout/CraftingServices";
+import * as itemDetails from "@/layout/items/ItemDetails";
 import * as occupationCrafting from "@/layout/OccupationCrafting";
 import * as SystemIntroBanner from "@/layout/SystemIntroBanner";
 import * as userContext from "@/utils/UserContext";
@@ -1027,9 +1028,15 @@ it("keeps learned recipes, output, rank and materials visible during refresh", (
     requiresRecipe: true,
     craftingOutputQuantity: 2,
     craftingRequirements: [
-      { id: "iron", quantity: 3, requirementItem: { name: "Iron" } },
+      {
+        id: "iron",
+        requirementItemId: "iron",
+        quantity: 3,
+        requirementItem: { name: "Iron", image: null, rarity: "COMMON" },
+      },
     ],
   };
+  vi.spyOn(itemDetails, "ItemDetails").mockImplementation(() => null);
   Object.assign(client.api.occupation, {
     getRecipeBook: { useQuery: () => ({ data: [recipe], isFetching: true }) },
   });
@@ -1044,11 +1051,16 @@ it("keeps learned recipes, output, rank and materials visible during refresh", (
   );
   render(<Occupations />);
   expect(screen.getByText(/\/profile/)).toBeDefined();
-  expect(screen.getByText("1 crafting recipe")).toBeDefined();
-  expect(screen.getByRole("heading", { name: "Sword" })).toBeDefined();
+  expect(screen.getByText("1 recipe")).toBeDefined();
   expect(screen.getByText("Learned")).toBeDefined();
-  expect(screen.getByText(/Output: 2 per batch · Rank: Novice/)).toBeDefined();
-  expect(screen.getByText("3x Iron")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: /Sword/ }));
+  expect(screen.getByRole("heading", { name: "Sword" })).toBeDefined();
+  expect(screen.getByRole("heading", { name: "Recipe Details: Sword" })).toBeDefined();
+  const fact = (label: string) => screen.getByText(label).parentElement?.textContent;
+  expect(fact("Output per batch:")).toBe("Output per batch:2");
+  expect(fact("Crafting rank:")).toBe("Crafting rank:Novice");
+  expect(screen.getByText("Iron")).toBeDefined();
+  expect(screen.getByText("Have 0 of 3")).toBeDefined();
 });
 
 it("invalidates a selected recipe when the crafter's rank no longer qualifies", () => {

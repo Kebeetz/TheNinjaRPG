@@ -40,6 +40,8 @@ const modalFooterClassName = cn(
 interface ModalProps {
   id?: string;
   title: string;
+  /** What screen readers call the dialog, where the title alone does not say what it is about. */
+  titleLabel?: string;
   children: string | React.ReactNode;
   className?: string;
   /** Merges into the scrollable body wrapper (default `space-y-2 py-4`). */
@@ -83,6 +85,11 @@ interface ModalProps {
    * close the dialog.
    */
   closeButton?: boolean;
+  /**
+   * Open with the focus on the title instead of the first control, so a number field does
+   * not call up a phone's keyboard and the Enter that opened the dialog does not accept it.
+   */
+  focusTitleOnOpen?: boolean;
 }
 
 /**
@@ -91,6 +98,7 @@ interface ModalProps {
  */
 export const Modal: React.FC<ModalProps> = (props) => {
   const bodyRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const headerFocusRef = useHeaderActionsFocus();
   const returnFocusRef = props.returnFocusRef ?? headerFocusRef;
 
@@ -205,6 +213,11 @@ export const Modal: React.FC<ModalProps> = (props) => {
           props.isLoading && "[&>button]:pointer-events-none [&>button]:opacity-40",
         )}
         aria-busy={props.isLoading}
+        onOpenAutoFocus={(event) => {
+          if (!props.focusTitleOnOpen) return;
+          event.preventDefault();
+          titleRef.current?.focus();
+        }}
         onCloseAutoFocus={(event) => {
           // Override Radix's trigger focus only while the caller's target is still mounted.
           if (returnFocusRef?.current?.isConnected) {
@@ -224,7 +237,16 @@ export const Modal: React.FC<ModalProps> = (props) => {
         <DialogHeader
           className={props.centerText ? "items-center text-center" : undefined}
         >
-          <DialogTitle className={props.centerText ? "text-center" : undefined}>
+          <DialogTitle
+            ref={titleRef}
+            aria-label={props.titleLabel}
+            tabIndex={props.focusTitleOnOpen ? -1 : undefined}
+            data-enter-ignore={props.focusTitleOnOpen ? "" : undefined}
+            className={cn(
+              props.centerText && "text-center",
+              props.focusTitleOnOpen && "outline-none",
+            )}
+          >
             {props.title}
           </DialogTitle>
         </DialogHeader>
