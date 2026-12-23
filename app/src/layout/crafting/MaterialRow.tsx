@@ -12,11 +12,14 @@ export function MaterialRow({
   material,
   need,
   have,
+  artClassName,
 }: {
-  /** Null once the item has been removed from the game. */
-  material: { name: string; image: string | null; rarity: ItemRarity } | null;
+  /** Null once the item has been removed from the game; without a rarity its edge is neutral. */
+  material: { name: string; image: string | null; rarity?: ItemRarity } | null;
   need: number;
   have?: number;
+  /** Replaces the art's size, such as for a single material with room around it. */
+  artClassName?: string;
 }) {
   const missing = have === undefined ? 0 : Math.max(0, need - have);
   const Icon = missing ? X : Check;
@@ -27,13 +30,15 @@ export function MaterialRow({
         alt=""
         rarity={material?.rarity}
         isShaded={false}
-        className="h-[44px] w-[44px] rounded-[10px]"
+        className={cn("h-[44px] w-[44px] rounded-[10px]", artClassName)}
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-bold wrap-break-word">
           {material?.name ?? "Removed item"}
         </span>
-        {material && <span className="sr-only">{rarityLabel[material.rarity]}</span>}
+        {material?.rarity && (
+          <span className="sr-only">{rarityLabel[material.rarity]}</span>
+        )}
         <span className="text-muted-foreground tabular-nums">
           {have === undefined
             ? `Needs ${need.toLocaleString()}`

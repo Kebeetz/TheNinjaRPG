@@ -7,7 +7,7 @@ import { useProfessionTask } from "@/hooks/useSupplyRequest";
 import Confirm from "@/layout/Confirm";
 import ContentBox from "@/layout/ContentBox";
 import Countdown from "@/layout/Countdown";
-import Image from "@/layout/Image";
+import { MaterialRow } from "@/layout/crafting/MaterialRow";
 import Loader from "@/layout/Loader";
 import { capitalizeFirstLetter } from "@/utils/string";
 import { useRequiredUserInfo } from "@/utils/UserContext";
@@ -48,36 +48,30 @@ export const ProfessionTask = ({ navigation }: { navigation: React.ReactNode }) 
           </p>
           {task ? (
             <div className="bg-card space-y-4 rounded-lg border p-4">
-              <div className="flex items-center gap-3">
-                {task.image && (
-                  <Image
-                    src={task.image}
-                    alt={task.name}
-                    width={64}
-                    height={64}
-                    className="rounded-md"
-                  />
-                )}
-                <div>
-                  <p className="text-muted-foreground text-sm">
-                    {capitalizeFirstLetter(task.occupation)} · {task.rank}
-                  </p>
-                  <h3 className="text-lg font-semibold">
-                    Turn in {task.quantity} × {task.name}
-                  </h3>
-                  <p className="text-muted-foreground">
-                    {task.occupation === "CRAFTING"
-                      ? "Craft this item in the Occupation tab."
-                      : task.occupation === "HUNTER"
-                        ? `Hunting contract · ${task.source}`
-                        : `Gathering quest · ${task.source}`}
-                  </p>
-                </div>
+              <div>
+                <p className="text-muted-foreground text-sm">
+                  {capitalizeFirstLetter(task.occupation)}, {task.rank}
+                </p>
+                <h3 className="text-lg font-semibold">
+                  Turn in {task.quantity} × {task.name}
+                </h3>
+                <p className="text-muted-foreground">
+                  {task.occupation === "CRAFTING"
+                    ? "Craft this item in the Occupation tab."
+                    : task.occupation === "HUNTER"
+                      ? `Hunting contract: ${task.source}`
+                      : `Gathering quest: ${task.source}`}
+                </p>
               </div>
               <div className="space-y-1">
-                <p className="font-medium">
-                  {owned.toLocaleString()} / {task.quantity} carried
-                </p>
+                <ul aria-label="Items to turn in">
+                  <MaterialRow
+                    material={{ name: task.name, image: task.image }}
+                    need={task.quantity}
+                    have={owned}
+                    artClassName="h-[72px] w-[72px] rounded-[12px]"
+                  />
+                </ul>
                 <Progress value={Math.min(100, (100 * owned) / task.quantity)} />
                 <p className="text-muted-foreground text-sm">
                   Only finished, unequipped and unmodified items in your inventory
@@ -86,8 +80,7 @@ export const ProfessionTask = ({ navigation }: { navigation: React.ReactNode }) 
               </div>
               <div className="bg-muted rounded-md p-3">
                 <p className="font-semibold">
-                  {task.experience.toLocaleString()} {task.occupation.toLowerCase()} EXP
-                  · {task.ryo.toLocaleString()} Ryo · {task.silver} Seichi Silver
+                  {`${task.experience.toLocaleString()} ${task.occupation.toLowerCase()} EXP, ${task.ryo.toLocaleString()} ryo, ${task.silver} Seichi Silver`}
                 </p>
                 <p className="text-muted-foreground text-sm">
                   Earn {PROFESSION_TASK_PAYOUT_PERCENT}% of the base EXP for obtaining
@@ -117,7 +110,7 @@ export const ProfessionTask = ({ navigation }: { navigation: React.ReactNode }) 
               >
                 Permanently exchange {task.quantity} × {task.name} for{" "}
                 {task.experience.toLocaleString()} {task.occupation.toLowerCase()} EXP,{" "}
-                {task.ryo.toLocaleString()} Ryo and {task.silver} Seichi Silver? This
+                {task.ryo.toLocaleString()} ryo and {task.silver} Seichi Silver? This
                 completes your task for today.
               </Confirm>
             </div>

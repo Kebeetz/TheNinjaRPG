@@ -64,6 +64,7 @@ it("sets every text of the shared parts in sizes that follow the text size setti
     "FilterWindow.tsx",
     "ItemDetails.tsx",
     "ItemRow.tsx",
+    "ItemSelect.tsx",
     "ItemTile.tsx",
     "RyoAmount.tsx",
     "StatTone.tsx",

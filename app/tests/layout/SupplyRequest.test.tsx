@@ -1,11 +1,24 @@
 import { afterEach, beforeEach, expect, it, vi } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import * as supplyHook from "@/hooks/useSupplyRequest";
 import * as ContentBox from "@/layout/ContentBox";
+import * as contentImage from "@/layout/ContentImage";
 import * as Modal from "@/layout/Modal";
 import { ProfessionTask } from "@/layout/ProfessionTask";
 import { SupplyRequest } from "@/layout/SupplyRequest";
 import * as UserContext from "@/utils/UserContext";
+import {
+  flushRadixFocus,
+  installBrowserGlobals,
+  restoreBrowserGlobals,
+} from "../setup/browserGlobals";
 
 const submit = vi.fn();
 const refetch = vi.fn();
@@ -39,8 +52,21 @@ const renderDesk = (overrides = {}) => {
   } as never);
   return render(<SupplyRequest />);
 };
+const picker = () => screen.getByRole("combobox", { name: "Supply stack" });
+const chooseStack = (name: RegExp) => {
+  fireEvent.click(picker());
+  fireEvent.click(screen.getByRole("option", { name }));
+};
 beforeEach(() => {
+  installBrowserGlobals({
+    resizeObserver: true,
+    scrollIntoView: true,
+    animationFrame: true,
+  });
   vi.clearAllMocks();
+  vi.spyOn(contentImage, "default").mockImplementation(({ image }) => (
+    <span data-image={image} />
+  ));
   vi.spyOn(UserContext, "useRequiredUserInfo").mockReturnValue({
     timeDiff: 0,
   } as never);
@@ -58,19 +84,48 @@ beforeEach(() => {
     ) : null,
   );
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await flushRadixFocus();
   vi.restoreAllMocks();
+  restoreBrowserGlobals();
+});
+
+it("shows each stack with its art, count and price, and returns the focus once one is chosen", async () => {
+  const data = {
+    occupation: "GATHERING",
+    blocked: null,
+    remaining: 3,
+    nextResetAt: new Date(Date.now() + 86400000),
+    stacks: [
+      { ...stack, image: "/herb.webp" },
+      { ...stack, id: "root", name: "Root", quantity: 1200, auctionMaxPrice: 40 },
+    ],
+  };
+  const { container } = renderDesk({ request: { data } });
+  expect(picker().textContent).toContain("Choose one stack");
+  act(() => picker().focus());
+  fireEvent.click(picker());
+  const herb = screen.getByRole("option", { name: /Herb/ });
+  expect(herb.querySelector("[data-image='/herb.webp']")).toBeTruthy();
+  expect(herb.textContent).toContain("×250");
+  expect(herb.textContent).toContain("Auction maximum: 11 ryo per item");
+  expect(screen.getByRole("option", { name: /Root/ }).textContent).toContain("×1,200");
+  fireEvent.click(herb);
+  await waitFor(() => expect(screen.queryByRole("option")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(picker()));
+  expect(picker().textContent).toContain("Herb");
+  expect(picker().querySelector("[data-image='/herb.webp']")).toBeTruthy();
+  // The amounts are spelled "ryo" everywhere on the page.
+  expect(container.textContent).not.toContain("Ryo");
 });
 
 it("previews full bundles, retains the remainder and submits only after confirmation", () => {
   renderDesk();
-  fireEvent.change(screen.getByLabelText("Supply stack"), {
-    target: { value: "stock" },
-  });
+  chooseStack(/Herb/);
   fireEvent.click(screen.getByRole("button", { name: "Max" }));
   expect((screen.getByLabelText(/Quantity/) as HTMLInputElement).value).toBe("200");
-  expect(screen.getByText("1,320 Ryo")).toBeTruthy();
+  expect(screen.getByText("1,320 ryo")).toBeTruthy();
   expect(screen.getByText("4,000 gathering EXP")).toBeTruthy();
   expect(screen.getByText(/50 items remain/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Submit supplies" }));
@@ -88,9 +143,7 @@ it("previews full bundles, retains the remainder and submits only after confirma
 
 it("blocks incomplete bundles and quantities above the selected stack", () => {
   renderDesk();
-  fireEvent.change(screen.getByLabelText("Supply stack"), {
-    target: { value: "stock" },
-  });
+  chooseStack(/Herb/);
   for (const value of ["0", "99", "150", "300"]) {
     fireEvent.input(screen.getByLabelText(/Quantity/), { target: { value } });
     expect(
@@ -115,7 +168,7 @@ it("explains a claimed reset and keeps recoverable feedback beside the action", 
   });
   expect(screen.getByText(/already used/)).toBeTruthy();
   expect(screen.getByText(/0 of 3 requests left/)).toBeTruthy();
-  expect(screen.queryByLabelText("Supply stack")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.getByRole("alert").textContent).toContain("These supplies changed");
 });
 
@@ -136,6 +189,7 @@ it("requires the full daily quantity and confirms only the reviewed task terms",
   const task = {
     itemId: "herb",
     name: "Herb",
+    image: "/herb.webp",
     rank: "D RANK",
     occupation: "GATHERING",
     quantity: 75,
@@ -160,8 +214,15 @@ it("requires the full daily quantity and confirms only the reviewed task terms",
   const view = render(<ProfessionTask navigation={null} />);
   const button = () => screen.getByRole("button", { name: "Turn in items" });
   expect((button() as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText("Have 74 of 75")).toBeTruthy();
+  expect(screen.getByText("1 missing")).toBeTruthy();
+  expect(view.container.querySelector("[data-image='/herb.webp']")).toBeTruthy();
+  expect(
+    screen.getByText("1,200 gathering EXP, 900 ryo, 2 Seichi Silver"),
+  ).toBeTruthy();
   data.owned = 75;
   view.rerender(<ProfessionTask navigation={null} />);
+  expect(screen.getByText("Enough")).toBeTruthy();
   fireEvent.click(button());
   expect(submit).not.toHaveBeenCalled();
   expect(screen.getByText(/Permanently exchange 75/).textContent).toContain(

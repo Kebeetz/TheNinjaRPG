@@ -34,12 +34,15 @@ import {
   STORE_BUNDLE_MIN_PRICE_CENTS,
   WEB_REP_MAX,
 } from "@/drizzle/constants";
+import { useItemArt } from "@/hooks/useItemArt";
 import BanInfo from "@/layout/BanInfo";
+import { ItemRow } from "@/layout/items/ItemRow";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
 import { SearchSelect } from "@/layout/SearchSelect";
 import { ShopItemPreview } from "@/layout/ShopItemPreview";
 import UserSearchSelect from "@/layout/UserSearchSelect";
+import { itemKindWord } from "@/libs/itemStats";
 import { StoreCheckout } from "@/screens/points/StoreCheckout";
 import { getStoreBundleMinimumPriceCents } from "@/utils/paypal";
 import { canManageStore } from "@/utils/permissions";
@@ -52,6 +55,9 @@ export function StoreBundles() {
   const { data: user } = useRequiredUserData();
   const canManage = canManageStore(user?.role);
   const query = api.paypal.getStoreBundles.useQuery({ includeInactive: canManage });
+  const art = useItemArt(
+    !!query.data?.bundles.some((bundle) => bundle.contents.items.length > 0),
+  );
   const [selected, setSelected] = useState<string>();
   const [isGift, setIsGift] = useState(false);
   const [isCheckoutPending, setIsCheckoutPending] = useState(false);
@@ -153,7 +159,7 @@ export function StoreBundles() {
               <CardDescription>{bundle.description}</CardDescription>
               {bundle.purchaseLimit > 0 && (
                 <p className="text-sm">
-                  Limit {bundle.purchaseLimit.toLocaleString()} per account ·{" "}
+                  Limit {bundle.purchaseLimit.toLocaleString()} per account,{" "}
                   {bundle.purchaseCount.toLocaleString()} received
                 </p>
               )}
@@ -172,14 +178,25 @@ export function StoreBundles() {
                 {bundle.contents.items.map((reward) => {
                   const item = query.data.items.find((entry) => entry.id === reward.id);
                   return (
-                    <li
-                      key={reward.id}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="min-w-0 wrap-anywhere">
-                        {reward.quantity} × {item?.name ?? "Unavailable item"}
-                      </span>
-                      {item && <ShopItemPreview item={item} />}
+                    <li key={reward.id}>
+                      <ItemRow
+                        item={{
+                          name: item?.name ?? "Unavailable item",
+                          image: art.get(reward.id),
+                        }}
+                        quantity={reward.quantity}
+                      >
+                        {item && (
+                          <>
+                            <span className="text-muted-foreground">
+                              {itemKindWord(item)}
+                            </span>
+                            <span className="pointer-coarse:[&_button]:h-[44px]">
+                              <ShopItemPreview item={item} />
+                            </span>
+                          </>
+                        )}
+                      </ItemRow>
                     </li>
                   );
                 })}

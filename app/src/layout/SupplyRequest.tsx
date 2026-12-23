@@ -13,9 +13,10 @@ import { useSupplyRequest } from "@/hooks/useSupplyRequest";
 import Confirm from "@/layout/Confirm";
 import ContentBox from "@/layout/ContentBox";
 import Countdown from "@/layout/Countdown";
-import Image from "@/layout/Image";
+import { ItemSelect } from "@/layout/items/ItemSelect";
 import Loader from "@/layout/Loader";
 import { getSupplyRequestReward } from "@/libs/supplyRequest";
+import { capitalizeFirstLetter } from "@/utils/string";
 import { useRequiredUserInfo } from "@/utils/UserContext";
 
 /** Submit a single carried stack for profession rewards. */
@@ -47,7 +48,7 @@ export const SupplyRequest = ({ navigation }: { navigation?: React.ReactNode }) 
       <p className="mb-3">
         Submit one stack matching your active profession in complete bundles of{" "}
         {SUPPLY_REQUEST_BUNDLE_SIZE} items. Earn {SUPPLY_REQUEST_PAYOUT_PERCENT}% of its
-        auction maximum in Ryo and {SUPPLY_REQUEST_EXPERIENCE.toLocaleString()}{" "}
+        auction maximum in ryo and {SUPPLY_REQUEST_EXPERIENCE.toLocaleString()}{" "}
         profession EXP per bundle. All professions share the daily limit.
       </p>
       {request.isPending && <Loader explanation="Loading supplies" />}
@@ -62,8 +63,10 @@ export const SupplyRequest = ({ navigation }: { navigation?: React.ReactNode }) 
           <p className="mb-3">
             <strong>
               {data.remaining} of {SUPPLY_REQUEST_DAILY_LIMIT} requests left
-            </strong>{" "}
-            · {data.occupation ?? "No profession"} · Reset in{" "}
+            </strong>
+            ,{" "}
+            {data.occupation ? capitalizeFirstLetter(data.occupation) : "No profession"}
+            . Reset in{" "}
             <Countdown
               targetDate={data.nextResetAt}
               timeDiff={timeDiff}
@@ -87,43 +90,30 @@ export const SupplyRequest = ({ navigation }: { navigation?: React.ReactNode }) 
                   <label className="block" htmlFor="supply-stack">
                     Supply stack
                   </label>
-                  <select
+                  <ItemSelect
                     id="supply-stack"
-                    className="bg-background w-full rounded-md border p-2"
+                    label="Supply stack"
                     value={selectedId}
+                    placeholder="Choose one stack"
                     disabled={isSubmitting}
-                    onChange={(event) => {
-                      setSelectedId(event.target.value);
+                    options={data.stacks.map((stack) => ({
+                      id: stack.id,
+                      item: { name: stack.name, image: stack.image },
+                      quantity: stack.quantity,
+                      details: (
+                        <span className="text-muted-foreground">
+                          Auction maximum: {stack.auctionMaxPrice.toLocaleString()} ryo
+                          per item
+                        </span>
+                      ),
+                    }))}
+                    onChange={(stackId) => {
+                      setSelectedId(stackId);
                       setQuantity(SUPPLY_REQUEST_BUNDLE_SIZE);
                     }}
-                  >
-                    <option value="">Choose one stack</option>
-                    {data.stacks.map((stack) => (
-                      <option key={stack.id} value={stack.id}>
-                        {stack.name} — {stack.quantity.toLocaleString()} carried
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {selected && (
                     <>
-                      <div className="flex items-center gap-3">
-                        {selected.image && (
-                          <Image
-                            src={selected.image}
-                            alt={selected.name}
-                            width={64}
-                            height={64}
-                            className="rounded-md"
-                          />
-                        )}
-                        <div>
-                          <p className="font-bold">{selected.name}</p>
-                          <p>
-                            Auction maximum: {selected.auctionMaxPrice.toLocaleString()}{" "}
-                            Ryo per item
-                          </p>
-                        </div>
-                      </div>
                       <label className="block" htmlFor="supply-quantity">
                         Quantity (multiples of {SUPPLY_REQUEST_BUNDLE_SIZE})
                       </label>
@@ -162,7 +152,7 @@ export const SupplyRequest = ({ navigation }: { navigation?: React.ReactNode }) 
                       )}
                       {valid && reward && (
                         <p>
-                          You receive <strong>{reward.ryo.toLocaleString()} Ryo</strong>{" "}
+                          You receive <strong>{reward.ryo.toLocaleString()} ryo</strong>{" "}
                           and{" "}
                           <strong>
                             {reward.experience.toLocaleString()} {profession} EXP
@@ -198,7 +188,7 @@ export const SupplyRequest = ({ navigation }: { navigation?: React.ReactNode }) 
                         }}
                       >
                         {valid && reward
-                          ? `Permanently exchange ${quantity.toLocaleString()}x ${selected.name} for ${reward.ryo.toLocaleString()} Ryo and ${reward.experience.toLocaleString()} ${profession} EXP? This uses one of your remaining requests.`
+                          ? `Permanently exchange ${quantity.toLocaleString()}x ${selected.name} for ${reward.ryo.toLocaleString()} ryo and ${reward.experience.toLocaleString()} ${profession} EXP? This uses one of your remaining requests.`
                           : "Review your supplies before submitting."}
                       </Confirm>
                     </>

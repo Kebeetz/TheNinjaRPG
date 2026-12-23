@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import * as client from "@/app/_trpc/client";
 import * as preview from "@/layout/CharacterPreview";
+import * as contentImage from "@/layout/ContentImage";
 import * as UserSearchSelect from "@/layout/UserSearchSelect";
 import { resolveSpriteAppearance } from "@/libs/characterSprites/appearance";
 import { StoreBundles } from "@/screens/points/StoreBundles";
@@ -29,7 +30,7 @@ const rewards = [
     slot: "HEAD",
     characterProfile: "hood",
   },
-  { id: "food", name: "Meal", itemType: "MEAL", slot: "NONE", characterProfile: null },
+  { id: "food", name: "Ramen", itemType: "MEAL", slot: "NONE", characterProfile: null },
   {
     id: "boots",
     name: "Boots",
@@ -48,6 +49,13 @@ beforeEach(() => {
         useQuery: () => ({ data: { items: [], cosmeticSlots: [] } }),
       },
     },
+    item: {
+      getAllNames: {
+        useQuery: () => ({
+          data: [{ id: "hat", name: "Hood", image: "/hood.webp" }],
+        }),
+      },
+    },
     paypal: {
       getStoreBundles: {
         useQuery: () => ({
@@ -64,7 +72,13 @@ beforeEach(() => {
                 contents: {
                   reputationPoints: 0,
                   money: 500,
-                  items: rewards.map(({ id }) => ({ id, quantity: 1 })),
+                  items: [
+                    ...rewards.map(({ id }) => ({
+                      id,
+                      quantity: id === "food" ? 20 : 1,
+                    })),
+                    { id: "gone", quantity: 1 },
+                  ],
                 },
               },
             ],
@@ -81,6 +95,9 @@ beforeEach(() => {
   vi.spyOn(UserContext, "useRequiredUserData").mockReturnValue({
     data: { userId: "buyer", role: "CONTENT-ADMIN" },
   } as never);
+  vi.spyOn(contentImage, "default").mockImplementation(({ image }) => (
+    <span data-image={image} />
+  ));
   vi.spyOn(UserSearchSelect, "default").mockImplementation(() => (
     <input aria-label="Recipient" />
   ));
@@ -182,4 +199,18 @@ it("previews only visible bundle designs even with nothing equipped, without sta
     expect.objectContaining({ slot: "HEAD", profile: "hood" }),
   );
   expect(view.queryByText("Checkout")).toBeNull();
+});
+
+it("shows a bundle's items with their art, kind and amount", () => {
+  const view = render(<StoreBundles />);
+  const row = (name: string) => view.getByText(name).closest("li")!;
+  expect(row("Hood").querySelector("[data-image='/hood.webp']")).toBeTruthy();
+  expect(row("Hood").textContent).toContain("Cosmetic");
+  expect(within(row("Hood")).getByRole("button", { name: "Try on Hood" })).toBeTruthy();
+  expect(row("Ramen").textContent).toContain("×20");
+  // A plain parcel stands in for an unknown picture.
+  expect(row("Ramen").querySelector("[data-image]")).toBeNull();
+  expect(row("Unavailable item").querySelector("svg")).toBeTruthy();
+  expect(within(row("Unavailable item")).queryByRole("button")).toBeNull();
+  expect(view.getByText("500 ryo")).toBeTruthy();
 });

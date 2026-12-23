@@ -21,6 +21,7 @@ import * as serviceCache from "@/hooks/useCraftingServices";
 import * as contentBox from "@/layout/ContentBox";
 import { REVEAL_CONTENT_BOX_CONTROLS } from "@/layout/ContentBoxHeaderActions";
 import * as filtering from "@/layout/ContentFiltering";
+import * as contentImage from "@/layout/ContentImage";
 import { CraftForMe, CraftingServices } from "@/layout/CraftingServices";
 import * as itemDetails from "@/layout/items/ItemDetails";
 import * as occupationCrafting from "@/layout/OccupationCrafting";
@@ -66,6 +67,9 @@ beforeEach(() => {
     isLoading: false,
     isError: false,
   } as never);
+  vi.spyOn(contentImage, "default").mockImplementation(({ image }) => (
+    <span data-image={image} />
+  ));
   // The page is under test, not its one-time intro banner and its profile mutation.
   vi.spyOn(SystemIntroBanner, "SystemIntroBanner").mockImplementation(() => null);
   vi.spyOn(serviceCache, "useCraftingServiceCache").mockReturnValue({
@@ -90,6 +94,15 @@ beforeEach(() => {
     },
     item: {
       getFortifyEligibility: { useQuery: () => ({ data: [], isError: false }) },
+      getAllNames: {
+        useQuery: () => ({
+          data: ["sword", "iron", "crystal"].map((id) => ({
+            id,
+            name: id,
+            image: `/${id}.webp`,
+          })),
+        }),
+      },
       getUserItems: {
         useQuery: () => ({
           data: [
@@ -101,9 +114,12 @@ beforeEach(() => {
               isInAuction: false,
               storedAtHome: false,
               durability: 50,
+              level: 1,
               item: {
                 name: "Service Sword",
+                image: "/service-sword.webp",
                 rarity: "COMMON",
+                itemType: "WEAPON",
                 maxDurability: 100,
                 canBeImbued: true,
                 maxImbueNumber: 3,
@@ -113,7 +129,12 @@ beforeEach(() => {
                   id: "imb",
                   imbuementItemId: "bound-crystal",
                   craftingFinishedAt: new Date(0),
-                  item: { name: "Bound Crystal", rarity: "COMMON" },
+                  item: {
+                    name: "Bound Crystal",
+                    rarity: "COMMON",
+                    itemType: "CRYSTAL",
+                    effects: [],
+                  },
                 },
               ],
             },
@@ -121,7 +142,14 @@ beforeEach(() => {
               id: "gem",
               itemId: "crystal-item",
               quantity: 1,
-              item: { name: "Service Crystal", rarity: "COMMON", itemType: "CRYSTAL" },
+              equipped: "NONE",
+              item: {
+                name: "Service Crystal",
+                rarity: "COMMON",
+                itemType: "CRYSTAL",
+                effects: [],
+              },
+              imbuements: [],
             },
           ],
         }),
@@ -188,6 +216,7 @@ const fortifyEquipment = (level = 0, failures = 0) => ({
   quantity: 1,
   equipped: "NONE",
   durability: 50,
+  level: 1,
   imbuements: [],
   fortification: { damage: { type: "damage", level, failures } },
   item: {
@@ -425,7 +454,7 @@ it.each(["IMBUE", "DISIMBUE"] as const)(
     fireEvent.click(screen.getByRole("combobox", { name: label }));
     fireEvent.click(
       screen.getByRole("option", {
-        name: service === "IMBUE" ? /Service Crystal/ : "Bound Crystal",
+        name: service === "IMBUE" ? /Service Crystal/ : /Bound Crystal/,
       }),
     );
     expect(screen.getByText(/has not enabled a price/)).toBeTruthy();
@@ -566,9 +595,11 @@ it("excludes installed crystals and clears only a newly incompatible selection o
     quantity: 1,
     equipped: "NONE",
     durability: 50,
+    level: 1,
     item: {
       name,
       rarity: "COMMON",
+      itemType: "WEAPON",
       maxDurability: 100,
       maxImbueNumber: 3,
       canBeImbued: true,
@@ -595,7 +626,9 @@ it("excludes installed crystals and clears only a newly incompatible selection o
         name: `Crystal ${id.toUpperCase()}`,
         rarity: "COMMON",
         itemType: "CRYSTAL",
+        effects: [],
       },
+      imbuements: [],
     })),
   ];
   Object.assign(client.api.item.getUserItems, { useQuery: () => ({ data: rows }) });
@@ -608,7 +641,7 @@ it("excludes installed crystals and clears only a newly incompatible selection o
   };
   chooseTarget("Clean Sword");
   fireEvent.click(screen.getByRole("combobox", { name: "Crystal" }));
-  fireEvent.click(screen.getByRole("option", { name: "Crystal A (COMMON)" }));
+  fireEvent.click(screen.getByRole("option", { name: /Crystal A/ }));
   chooseTarget("Other Sword");
   expect(screen.getByRole("combobox", { name: "Crystal" }).textContent).toContain(
     "Crystal A",
@@ -623,8 +656,8 @@ it("excludes installed crystals and clears only a newly incompatible selection o
   ).toBe(true);
   expect(screen.queryByText(/Service fee:/)).toBeNull();
   fireEvent.click(screen.getByRole("combobox", { name: "Crystal" }));
-  expect(screen.queryByRole("option", { name: "Crystal A (COMMON)" })).toBeNull();
-  fireEvent.click(screen.getByRole("option", { name: "Crystal B (COMMON)" }));
+  expect(screen.queryByRole("option", { name: /Crystal A/ })).toBeNull();
+  fireEvent.click(screen.getByRole("option", { name: /Crystal B/ }));
   expect(
     (screen.getByRole("button", { name: "Submit request" }) as HTMLButtonElement)
       .disabled,
@@ -766,6 +799,7 @@ it("hides incompatible crystals and invalidates a selection when its target chan
     quantity: 1,
     equipped: "NONE",
     durability: 40,
+    level: 1,
     item: {
       name: id,
       rarity: "COMMON",
@@ -781,7 +815,8 @@ it("hides incompatible crystals and invalidates a selection when its target chan
     id,
     itemId: id,
     quantity: 1,
-    item: { name: id, rarity: "COMMON", itemType: "CRYSTAL", ...extra },
+    item: { name: id, rarity: "COMMON", itemType: "CRYSTAL", effects: [], ...extra },
+    imbuements: [],
   });
   const rows = [
     equipment("Armor", "ARMOR"),
@@ -796,7 +831,7 @@ it("hides incompatible crystals and invalidates a selection when its target chan
   fireEvent.click(screen.getByRole("button", { name: "Imbue" }));
   const choose = (name: string) => {
     fireEvent.click(screen.getByRole("combobox", { name: "Your item" }));
-    fireEvent.click(screen.getByRole("option", { name: new RegExp(`^${name} `) }));
+    fireEvent.click(screen.getByRole("option", { name: new RegExp(name) }));
   };
   choose("Armor");
   fireEvent.click(screen.getByRole("combobox", { name: "Crystal" }));
@@ -845,7 +880,13 @@ it.each(["repaired", "equipped", "stored", "auctioned", "crafting"])(
       isInAuction: false,
       craftingFinishedAt: null as Date | null,
       durability: 40,
-      item: { name: "Weapon", rarity: "COMMON", maxDurability: 100 },
+      level: 1,
+      item: {
+        name: "Weapon",
+        rarity: "COMMON",
+        itemType: "WEAPON",
+        maxDurability: 100,
+      },
       imbuements: [],
     };
     Object.assign(client.api.item.getUserItems, { useQuery: () => ({ data: [row] }) });
@@ -1102,4 +1143,235 @@ it("invalidates a selected recipe when the crafter's rank no longer qualifies", 
   expect(screen.getByRole("combobox", { name: "Recipe" }).textContent).toContain(
     "Search the recipe book",
   );
+});
+
+it("shows what is handed over with its art, wear, crystals and the fee for its rarity", () => {
+  query.data = {
+    prices: [
+      { service: "REPAIR", rarity: "COMMON", fee: 1250, enabled: true },
+      { service: "FORTIFY", rarity: "COMMON", fee: 70, enabled: false },
+    ],
+    crafter: { rank: "MASTER", occupation: "CRAFTING", username: "Crafter" },
+  };
+  render(<CraftForMe crafterId="crafter" />);
+  fireEvent.click(screen.getByRole("button", { name: "Craft for Me" }));
+  fireEvent.click(screen.getByRole("button", { name: "Repair" }));
+  const picker = () => screen.getByRole("combobox", { name: "Your item" });
+  fireEvent.click(picker());
+  const sword = screen.getByRole("option", { name: /Service Sword/ });
+  expect(sword.querySelector("[data-image='/service-sword.webp']")).toBeTruthy();
+  for (const text of [
+    "Common",
+    "Weapon",
+    "Durability 50 / 100",
+    "Imbued with Bound Crystal",
+    "Fee 1,250 ryo",
+  ])
+    expect(sword.textContent).toContain(text);
+  fireEvent.click(sword);
+  expect(picker().textContent).toContain("Service Sword");
+  expect(picker().querySelector("[data-image='/service-sword.webp']")).toBeTruthy();
+  const described = document.getElementById(picker().getAttribute("aria-describedby")!);
+  expect(described?.textContent).toContain("Durability 50 / 100");
+  Object.assign(client.api.item.getUserItems, {
+    useQuery: () => ({ data: [{ ...fortifyEquipment(2), durability: 110 }] }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Fortify" }));
+  fireEvent.click(picker());
+  const fortified = screen.getByRole("option", { name: /Fortify Sword/ });
+  expect(fortified.textContent).toContain("Fortified damage +2");
+  // A price the crafter switched off is no price.
+  expect(fortified.textContent).toContain("No price set");
+  // A repair can lift an item above its normal durability.
+  expect(fortified.textContent).toContain("Durability 110 / 100");
+});
+
+it("finds a recipe by name, kind and rarity and counts only materials a service takes", async () => {
+  query.data = {
+    prices: [],
+    crafter: { rank: "MASTER", occupation: "CRAFTING", username: "Crafter" },
+  };
+  const recipe = (id: string, name: string, rarity: string, itemType: string) => ({
+    id,
+    name,
+    rarity,
+    itemType,
+    image: `/${id}.webp`,
+    craftingOutputQuantity: 5,
+    craftingRequirements: [
+      {
+        id: `${id}-iron`,
+        requirementItemId: "iron",
+        quantity: 8,
+        requirementItem: { name: "Iron", image: "/iron.webp", rarity: "COMMON" },
+      },
+    ],
+  });
+  Object.assign(client.api.occupation.getCraftableItems, {
+    useQuery: () => ({
+      data: [
+        recipe("bomb", "Smoke Bomb", "COMMON", "CONSUMABLE"),
+        recipe("vest", "Iron Vest", "RARE", "ARMOR"),
+        recipe("helm", "Iron Helm", "COMMON", "ARMOR"),
+      ],
+    }),
+  });
+  const iron = (id: string, quantity: number, extra: object = {}) => ({
+    id,
+    itemId: "iron",
+    quantity,
+    equipped: "NONE",
+    storedAtHome: false,
+    isInAuction: false,
+    item: { name: "Iron", rarity: "COMMON", itemType: "MATERIAL" },
+    imbuements: [],
+    ...extra,
+  });
+  Object.assign(client.api.item.getUserItems, {
+    useQuery: () => ({
+      data: [
+        iron("carried", 6),
+        iron("stored", 50, { storedAtHome: true }),
+        iron("listed", 50, { isInAuction: true }),
+      ],
+    }),
+  });
+  render(<CraftForMe crafterId="crafter" />);
+  fireEvent.click(screen.getByRole("button", { name: "Craft for Me" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Recipe" }));
+  expect(screen.getAllByRole("option")).toHaveLength(3);
+  const search = screen.getByPlaceholderText("Search recipe...");
+  fireEvent.change(search, { target: { value: "rare armor" } });
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  const vest = screen.getByRole("option", { name: /Iron Vest/ });
+  expect(vest.textContent).toContain("×5");
+  fireEvent.change(search, { target: { value: "katana" } });
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(await screen.findByText("No eligible recipes found.")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "vest" } });
+  fireEvent.click(screen.getByRole("option", { name: /Iron Vest/ }));
+  expect(screen.getByText("Have 6 of 8")).toBeTruthy();
+  expect(screen.getByText("2 missing")).toBeTruthy();
+  fireEvent.click(screen.getByRole("combobox", { name: "Recipe" }));
+  // The search starts afresh, and the chosen recipe is marked.
+  expect(screen.getAllByRole("option")).toHaveLength(3);
+  expect(screen.getByRole("option", { name: /Iron Vest/ }).textContent).toContain(
+    "Chosen",
+  );
+});
+
+it("stops counting materials once a request has reserved them", async () => {
+  query.data = {
+    prices: [{ service: "CRAFT", rarity: "COMMON", fee: 10, enabled: true }],
+    crafter: { rank: "MASTER", occupation: "CRAFTING", username: "Crafter" },
+  };
+  let carried = 8;
+  Object.assign(client.api.occupation, {
+    getCraftableItems: {
+      useQuery: () => ({
+        data: [
+          {
+            id: "bomb",
+            name: "Smoke Bomb",
+            rarity: "COMMON",
+            itemType: "CONSUMABLE",
+            image: "/bomb.webp",
+            craftingOutputQuantity: 5,
+            craftingRequirements: [
+              {
+                id: "bomb-iron",
+                requirementItemId: "iron",
+                quantity: 8,
+                requirementItem: {
+                  name: "Iron",
+                  image: "/iron.webp",
+                  rarity: "COMMON",
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    },
+    submitServiceRequest: {
+      useMutation: ({ onSuccess }: { onSuccess: (result: object) => void }) => ({
+        mutate: () => {
+          carried = 0;
+          onSuccess({ success: true, message: "Request sent" });
+        },
+        isPending: false,
+      }),
+    },
+  });
+  Object.assign(client.api.item.getUserItems, {
+    useQuery: () => ({
+      data: [
+        {
+          id: "iron-row",
+          itemId: "iron",
+          quantity: carried,
+          equipped: "NONE",
+          storedAtHome: false,
+          isInAuction: false,
+          item: { name: "Iron", rarity: "COMMON", itemType: "MATERIAL" },
+          imbuements: [],
+        },
+      ],
+    }),
+  });
+  render(<CraftForMe crafterId="crafter" />);
+  fireEvent.click(screen.getByRole("button", { name: "Craft for Me" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Recipe" }));
+  fireEvent.click(screen.getByRole("option", { name: /Smoke Bomb/ }));
+  expect(screen.getByText("Have 8 of 8")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Submit request" }));
+  expect(await screen.findByText("Request sent")).toBeTruthy();
+  expect(screen.getByText("Needs 8")).toBeTruthy();
+  expect(screen.queryByText(/missing/)).toBeNull();
+});
+
+it("shows the art of a request's item, crystal and reserved materials", () => {
+  vi.spyOn(serviceCache, "useServiceRequests").mockReturnValue({
+    data: [
+      {
+        id: "pending",
+        status: "PENDING",
+        service: "IMBUE",
+        itemId: "sword",
+        itemName: "Moon Sword",
+        outputQuantity: 1,
+        fee: 1500,
+        crafterId: "crafter",
+        requesterId: "requester",
+        crystalItemId: "crystal",
+        crystal: { name: "Fire Crystal" },
+        materials: [{ userItemId: "a", itemId: "iron", name: "Iron", quantity: 12 }],
+      },
+      {
+        id: "unknown",
+        status: "PENDING",
+        service: "CRAFT",
+        itemId: "gone",
+        itemName: "Lost Blade",
+        outputQuantity: 10,
+        fee: 80,
+        crafterId: "crafter",
+        requesterId: "requester",
+        materials: [],
+      },
+    ],
+    isLoading: false,
+    isError: false,
+  } as never);
+  const { container } = render(<CraftingServices />);
+  const images = [...container.querySelectorAll("[data-image]")].map((node) =>
+    node.getAttribute("data-image"),
+  );
+  expect(images).toEqual(["/sword.webp", "/crystal.webp", "/iron.webp"]);
+  expect(screen.getByText("Moon Sword")).toBeTruthy();
+  expect(screen.getByText("Fire Crystal")).toBeTruthy();
+  expect(screen.getByText("×12")).toBeTruthy();
+  // An item without a known picture keeps its name and amount.
+  expect(screen.getByText("Lost Blade")).toBeTruthy();
+  expect(screen.getByText("×10")).toBeTruthy();
 });

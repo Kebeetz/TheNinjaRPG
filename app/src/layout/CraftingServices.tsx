@@ -28,25 +28,39 @@ import {
   CRAFTING_SERVICES,
   FORTIFY_MAX_LEVEL,
   ItemRarities,
+  type ItemRarity,
 } from "@/drizzle/constants";
+import type { Item, UserItemWithRelations } from "@/drizzle/schema";
 import {
   useCraftingServiceCache,
   useCraftingServicePriceCache,
   useServiceRequests,
 } from "@/hooks/useCraftingServices";
+import { useItemArt } from "@/hooks/useItemArt";
 import ContentBox from "@/layout/ContentBox";
 import Countdown from "@/layout/Countdown";
+import { MaterialRow } from "@/layout/crafting/MaterialRow";
+import { ItemArt } from "@/layout/items/ItemArt";
+import { ItemEffects, ItemRow } from "@/layout/items/ItemRow";
+import { ItemSelect, type ItemSelectOption } from "@/layout/items/ItemSelect";
+import { RyoAmount } from "@/layout/items/RyoAmount";
 import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import { TOOLBAR_BUTTON_CLASS } from "@/layout/publicUser/toolbarButtonClass";
 import { SearchSelect } from "@/layout/SearchSelect";
-import { canUseRecipe, getMissingCraftingRank } from "@/libs/crafting";
+import {
+  canUseRecipe,
+  getMissingCraftingRank,
+  getTotalItemQuantity,
+} from "@/libs/crafting";
 import {
   getServiceRepairDurability,
   isServiceEquipmentAvailable,
   serviceImbueCompatibilityError,
 } from "@/libs/craftingServices";
 import { fortifyTags, getFortifyQuote } from "@/libs/fortify";
+import { finishedImbuementItems, showsItemLevelBadge } from "@/libs/item";
+import { effectRows, fortificationRows, itemKindWord } from "@/libs/itemStats";
 import { needsInventoryRepair } from "@/libs/repair";
 import { showMutationToast } from "@/libs/toast";
 import { useRequiredUserData } from "@/utils/UserContext";
@@ -89,6 +103,7 @@ export function CraftForMe({ crafterId }: { crafterId: string }) {
 export function CraftingServices({ navigation }: { navigation?: React.ReactNode }) {
   const { data: user, timeDiff } = useRequiredUserData();
   const requests = useServiceRequests();
+  const art = useItemArt(!!requests.data?.length);
   const { prepareServiceUpdate, updateService } = useCraftingServiceCache();
   const [message, setMessage] = useState("");
   const respond = api.occupation.respondToServiceRequest.useMutation({
@@ -174,19 +189,20 @@ export function CraftingServices({ navigation }: { navigation?: React.ReactNode 
                             key={row.id}
                             className="min-w-0 space-y-3 rounded-lg border p-4"
                           >
-                            <div className="flex flex-wrap justify-between gap-2">
-                              <div className="min-w-0 flex-1">
-                                <p className="text-muted-foreground text-xs">
+                            <div>
+                              <ItemRow
+                                item={{
+                                  name: row.itemName,
+                                  image: art.get(row.itemId),
+                                }}
+                                quantity={row.outputQuantity}
+                              >
+                                <span className="text-muted-foreground">
                                   {SERVICE_LABELS[row.service]}
-                                </p>
-                                <p className="font-semibold break-words">
-                                  {row.itemName}
-                                </p>
-                              </div>
-                              <div className="flex shrink-0 flex-col items-end gap-1">
-                                <span className="font-medium tabular-nums">
-                                  {row.fee.toLocaleString()} ryo
                                 </span>
+                              </ItemRow>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <RyoAmount amount={row.fee} label="Fee" isSmall />
                                 <Badge
                                   variant={
                                     row.status === "PENDING" || row.status === "ACTIVE"
@@ -231,22 +247,29 @@ export function CraftingServices({ navigation }: { navigation?: React.ReactNode 
                               </p>
                             )}
                             {row.crystal && (
-                              <p className="text-sm">
-                                Crystal: {row.crystal.name}
+                              <ServiceItem
+                                name={row.crystal.name}
+                                image={row.crystalItemId && art.get(row.crystalItemId)}
+                              >
                                 {row.service === "DISIMBUE"
-                                  ? " (returned to requester)"
-                                  : ""}
-                              </p>
+                                  ? "Crystal, returned to requester"
+                                  : "Crystal"}
+                              </ServiceItem>
                             )}
                             {row.materials.length > 0 && (
                               <details className="mt-2 text-sm">
-                                <summary className="cursor-pointer py-1">
+                                <summary className="cursor-pointer py-1 pointer-coarse:py-[12px]">
                                   Reserved materials
                                 </summary>
-                                <ul className="list-inside list-disc">
+                                <ul className="space-y-[10px]">
                                   {row.materials.map((material) => (
                                     <li key={material.userItemId}>
-                                      {material.quantity} × {material.name}
+                                      <ServiceItem
+                                        name={material.name}
+                                        image={art.get(material.itemId)}
+                                      >
+                                        ×{material.quantity.toLocaleString()}
+                                      </ServiceItem>
                                     </li>
                                   ))}
                                 </ul>
@@ -415,6 +438,11 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
             ? row.imbuements.length > 0
             : row.item.canBeImbued),
   );
+  // Services take plain, unequipped materials that the player carries.
+  const usableMaterials = (inventory.data ?? []).filter(
+    (row) =>
+      !row.storedAtHome && row.equipped === "NONE" && row.imbuements.length === 0,
+  );
   const selectedRecipe = eligibleRecipes.find((row) => row.id === itemId);
   const target = eligibleEquipment.find((row) => row.id === itemId);
   const eligibleCrystals = (inventory.data ?? []).filter(
@@ -442,16 +470,56 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
   const price = offers.data?.prices.find(
     (row) => row.service === service && row.rarity === rarity && row.enabled,
   );
-  const options =
+  /** The fee depends on the service and on the rarity of the item it is charged for. */
+  const feeLine = (feeRarity: ItemRarity) => (
+    <ServiceFee
+      fee={
+        offers.data?.prices.find(
+          (row) => row.service === service && row.rarity === feeRarity && row.enabled,
+        )?.fee
+      }
+    />
+  );
+  const options: ItemSelectOption[] =
     service === "CRAFT"
       ? eligibleRecipes.map((row) => ({
-          value: row.id,
-          label: `${row.name} (${row.rarity})`,
+          id: row.id,
+          item: row,
+          kind: itemKindWord(row),
+          quantity: row.craftingOutputQuantity,
+          details: feeLine(row.rarity),
         }))
       : eligibleEquipment.map((row) => ({
-          value: row.id,
-          label: `${row.item.name} (${row.item.rarity}, ${row.durability}/${row.item.maxDurability} durability)`,
+          id: row.id,
+          item: row.item,
+          kind: itemKindWord(row.item),
+          level: showsItemLevelBadge(row.item) ? row.level : undefined,
+          wear: { current: row.durability, max: row.item.maxDurability },
+          details: (
+            <>
+              <OwnedCopyLines userItem={row} />
+              {(service === "REPAIR" || service === "FORTIFY") &&
+                feeLine(row.item.rarity)}
+            </>
+          ),
         }));
+  const crystalOption = (
+    id: string,
+    item: Item,
+    quantity?: number,
+  ): ItemSelectOption => ({
+    id,
+    item,
+    quantity,
+    details: (
+      <>
+        {target && (
+          <ItemEffects rows={effectRows(item.effects, target.level, target.item)} />
+        )}
+        {feeLine(item.rarity)}
+      </>
+    ),
+  });
   if (offers.isLoading || inventory.isLoading || recipes.isLoading) return <Loader />;
   if (
     (offers.isError && !offers.data) ||
@@ -504,7 +572,7 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
         <Label htmlFor="service-item">
           {service === "CRAFT" ? "Recipe" : "Your item"}
         </Label>
-        <SearchSelect
+        <ItemSelect
           id="service-item"
           label={service === "CRAFT" ? "Recipe" : "Your item"}
           value={itemId}
@@ -570,14 +638,13 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
       {service === "IMBUE" && (
         <div className="space-y-2">
           <Label htmlFor="service-crystal">Crystal</Label>
-          <SearchSelect
+          <ItemSelect
             id="service-crystal"
             label="Crystal"
             value={crystalId}
-            options={eligibleCrystals.map((row) => ({
-              value: row.id,
-              label: `${row.item.name} (${row.item.rarity})`,
-            }))}
+            options={eligibleCrystals.map((row) =>
+              crystalOption(row.id, row.item, row.quantity),
+            )}
             placeholder="Select your crystal"
             disabled={submit.isPending || submitted}
             onChange={setCrystalId}
@@ -587,14 +654,13 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
       {service === "DISIMBUE" && (
         <div className="space-y-2">
           <Label htmlFor="service-imbuement">Imbuement to remove</Label>
-          <SearchSelect
+          <ItemSelect
             id="service-imbuement"
             label="Imbuement"
             value={imbuementId}
-            options={(target?.imbuements ?? []).map((row) => ({
-              value: row.id,
-              label: row.item.name,
-            }))}
+            options={(target?.imbuements ?? []).map((row) =>
+              crystalOption(row.id, row.item),
+            )}
             placeholder="Select the crystal to return"
             disabled={submit.isPending || submitted}
             onChange={setImbuementId}
@@ -607,11 +673,19 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
             Materials for {selectedRecipe.craftingOutputQuantity} ×{" "}
             {selectedRecipe.name}
           </strong>
-          <ul className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+          <ul className="mt-2">
             {selectedRecipe.craftingRequirements.map((req) => (
-              <li key={req.id}>
-                {req.quantity} × {req.requirementItem.name}
-              </li>
+              <MaterialRow
+                key={req.id}
+                material={req.requirementItem}
+                need={req.quantity}
+                // A sent request holds the materials, so they are no longer the player's.
+                have={
+                  submitted
+                    ? undefined
+                    : getTotalItemQuantity(usableMaterials, req.requirementItemId)
+                }
+              />
             ))}
           </ul>
         </div>
@@ -719,6 +793,65 @@ function ServiceRequestForm({ crafterId }: { crafterId: string }) {
           </Link>
         )}
       </div>
+    </div>
+  );
+}
+
+/** What tells a copy from another of the same item: wear, upgrades and imbuements. */
+function OwnedCopyLines({ userItem }: { userItem: UserItemWithRelations }) {
+  const { durability, item } = userItem;
+  const imbuements = finishedImbuementItems(userItem);
+  return (
+    <>
+      {durability !== item.maxDurability && (
+        <span className="text-muted-foreground">
+          Durability {durability} / {item.maxDurability}
+        </span>
+      )}
+      {fortificationRows(userItem).map(({ label, value }, index) => (
+        // Two upgrades that are not in use can carry the same name.
+        <span key={`${label}-${index}`} className="wrap-break-word">
+          {label} {value}
+        </span>
+      ))}
+      {imbuements.length > 0 && (
+        <span className="wrap-break-word">
+          Imbued with {imbuements.map(({ name }) => name).join(", ")}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** What the crafter asks for one choice, or that they do not offer it. */
+function ServiceFee({ fee }: { fee: number | undefined }) {
+  if (fee === undefined)
+    return <span className="text-muted-foreground">No price set</span>;
+  return <RyoAmount amount={fee} label="Fee" isSmall />;
+}
+
+/** An item that belongs to a request, smaller than the request's own. */
+function ServiceItem({
+  name,
+  image,
+  children,
+}: {
+  name: string;
+  image: string | null | undefined;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-[12px] text-sm">
+      <ItemArt
+        image={image}
+        alt=""
+        isShaded={false}
+        className="h-[44px] w-[44px] rounded-[10px]"
+      />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-bold wrap-break-word">{name}</span>
+        <span className="text-muted-foreground tabular-nums">{children}</span>
+      </span>
     </div>
   );
 }
