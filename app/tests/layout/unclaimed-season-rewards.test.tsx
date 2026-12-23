@@ -18,6 +18,7 @@ beforeEach(() => {
   claim = vi.fn(() => ({ success: false, message: "Season rewards already claimed" }));
   updateUser = vi.fn().mockResolvedValue(undefined);
   Object.assign(vi.spyOn(client, "api" as never), {
+    item: testApi.item,
     pvpRank: testApi.pvpRank,
     useUtils: testApi.useUtils,
   });
@@ -39,10 +40,14 @@ const mount = () => {
           id: "reward",
           seasonName: "Spring",
           division: "Gold",
-          seasonRewards: {},
+          seasonRewards: {
+            reward_items: [{ ids: ["scroll"], number: 100, quantity: 1 }],
+          },
           claimed: false,
         },
       ];
+    if (path === "item.getAllNames")
+      return [{ id: "scroll", name: "Season Scroll", image: "" }];
     if (path === "pvpRank.claimSeasonRewards") return claim();
     throw new Error(`Unexpected procedure ${path}`);
   });
@@ -52,6 +57,11 @@ const mount = () => {
     </TrpcTestProviders>,
   );
 };
+
+it("names the items of an unclaimed reward", async () => {
+  const view = mount();
+  expect(await view.findByText("Season Scroll")).toBeTruthy();
+});
 
 it("reports a rejected claim and keeps the claim button usable", async () => {
   const view = mount();

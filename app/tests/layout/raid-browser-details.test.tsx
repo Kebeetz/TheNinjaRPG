@@ -15,7 +15,8 @@ let participation:
   | { damageDealt: number; battleCount: number; rewardsClaimed: string[] }
   | undefined;
 
-const thresholds = [
+let thresholds: { id: string; damageRequired: number; rewards: object }[] = [];
+const defaultThresholds = [
   { id: "t1", damageRequired: 100, rewards: { reward_money: 50 } },
   { id: "t2", damageRequired: 500, rewards: { reward_money: 100 } },
   { id: "t3", damageRequired: 2000, rewards: {} },
@@ -33,6 +34,7 @@ const participations = [
 beforeEach(() => {
   claim.mockClear();
   claimPending = false;
+  thresholds = structuredClone(defaultThresholds);
   participation = { damageDealt: 600, battleCount: 3, rewardsClaimed: ["t1"] };
   vi.spyOn(ContentBox, "default").mockImplementation(({ title, children }) => (
     <section>
@@ -55,6 +57,7 @@ beforeEach(() => {
   });
   Object.assign(vi.spyOn(client, "api" as never), {
     useUtils: () => ({ raids: {}, profile: {} }),
+    item: { getAllNames: query([{ id: "fang", name: "Wolf Fang", image: "" }]) },
     raids: {
       getAvailableRaids: query({ raids: [{ id: "raid-1", name: "Boss Raid" }] }),
       getCompletedRaids: query({ raids: [] }),
@@ -122,6 +125,16 @@ describe("raid details", () => {
     ]);
     fireEvent.click(view.getByRole("button", { name: "Claim" }));
     expect(claim).toHaveBeenCalledWith({ questId: "raid-1", thresholdId: "t2" });
+  });
+
+  it("names a tier's items before its claim button", () => {
+    thresholds[1]!.rewards = {
+      reward_money: 100,
+      reward_items: [{ ids: ["fang"], number: 100, quantity: 2 }],
+    };
+    const view = render(<RaidBrowser sectorFilter={5} />);
+    const tier = view.getByText("Tier 2: 500 damage").parentElement;
+    expect(tier?.textContent).toBe("Tier 2: 500 damage100 ryo×2Wolf FangClaim");
   });
 
   it("disables claiming while a claim is pending and counts everything as remaining without participation", () => {

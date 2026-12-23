@@ -36,9 +36,9 @@ import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
 import { PartyRoster } from "@/layout/PartyRoster";
+import { RewardList } from "@/layout/RewardList";
 import UserSearchSelect from "@/layout/UserSearchSelect";
 import { dungeonRequirements } from "@/libs/dungeon";
-import { getRewardArray } from "@/libs/objectives";
 import { canUsePet } from "@/libs/pets/progression";
 import { pushToCombat } from "@/utils/routing";
 import { useUserPicker } from "@/utils/search";
@@ -721,7 +721,9 @@ export function DungeonScreen() {
                       Rewards delivered · {receipt?.items.length} item drops ·{" "}
                       {receipt?.jutsus.length} jutsu drops
                     </p>
-                    <DungeonRewards rewards={run.content.rewards} receipt={receipt} />
+                    {isHistoryOpen && (
+                      <DungeonRewards rewards={run.content.rewards} receipt={receipt} />
+                    )}
                   </div>
                 );
               })}
@@ -765,7 +767,7 @@ export function DungeonScreen() {
 
 /**
  * Show the saved reward roll in completion history, including package-only reward types.
- * Delivered item IDs become guaranteed unit drops for the shared preview formatter.
+ * Delivered item IDs become guaranteed unit drops for the shared reward list.
  * Discovery, claim cards and older receipts retain the configured reward summary.
  */
 const DungeonRewards = ({
@@ -777,18 +779,18 @@ const DungeonRewards = ({
 }) => {
   if (receipt?.rewards)
     return (
-      <section
-        className="text-muted-foreground text-xs"
-        aria-label="Completion reward roll"
-      >
-        {getRewardArray({
-          ...receipt.rewards,
-          reward_items: receipt.rewards.reward_items.map((id) => ({
-            ids: [id],
-            number: 100,
-            quantity: 1,
-          })),
-        }).join(", ") || "No completion rewards"}
+      <section aria-label="Completion reward roll">
+        <RewardList
+          reward={{
+            ...receipt.rewards,
+            reward_items: receipt.rewards.reward_items.map((id) => ({
+              ids: [id],
+              number: 100,
+              quantity: 1,
+            })),
+          }}
+          emptyText="No completion rewards"
+        />
       </section>
     );
   return (

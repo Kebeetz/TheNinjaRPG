@@ -14,6 +14,7 @@ import * as ContentBox from "@/layout/ContentBox";
 import * as Countdown from "@/layout/Countdown";
 import * as Loader from "@/layout/Loader";
 import * as UserContext from "@/utils/UserContext";
+import { PostProcessedRewardSchema } from "@/validators/rewards";
 import type { UserDeltaResponse } from "@/validators/userCache";
 import { dungeonContent } from "../../setup/dungeon";
 import { mockUserContextValue } from "../../setup/userContext";
@@ -102,6 +103,11 @@ const mount = (
       profile: { getUser: { invalidate: vi.fn(async () => undefined) } },
     }),
     profile: { searchUsers: { useQuery: () => ({ data: [] }) } },
+    item: {
+      getAllNames: {
+        useQuery: () => ({ data: [{ id: "relic", name: "Cave Relic", image: "" }] }),
+      },
+    },
     pets: {
       getCollection: { useQuery: () => ({ data: { pets: [] }, isPending: false }) },
     },
@@ -536,4 +542,37 @@ it("recovers a party lookup failure even while entrance lookup stays pending", a
   );
   expect(view.queryByRole("alert")).toBeNull();
   expect(stateQuery).toHaveBeenCalledTimes(2);
+});
+
+it("names the items a completed run delivered", async () => {
+  const { view } = mount(
+    "COMPLETED",
+    async () => [],
+    async () => ({
+      ...partyState("COMPLETED"),
+      members: [
+        {
+          runId: "run",
+          reward: {
+            money: 0,
+            experience: 0,
+            tokens: 0,
+            prestige: 0,
+            items: ["relic", "relic"],
+            jutsus: [],
+            rewards: PostProcessedRewardSchema.parse({
+              reward_money: 70,
+              reward_items: ["relic", "relic"],
+            }),
+          },
+        },
+      ] as unknown as PartyState["members"],
+    }),
+  );
+  const history = (await view.findByText("Completed runs (1)")).closest("details")!;
+  expect(view.queryByText("Cave Relic")).toBeNull();
+  history.open = true;
+  fireEvent(history, new window.Event("toggle"));
+  const roll = await view.findByRole("region", { name: "Completion reward roll" });
+  expect(roll.textContent).toBe("70 ryo×2Cave Relic");
 });

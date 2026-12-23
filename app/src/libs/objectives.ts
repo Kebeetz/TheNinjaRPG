@@ -637,6 +637,55 @@ export const getRewardArray = (reward?: QuestRewardType) => {
   return rewards;
 };
 
+/** An item of a reward, with how many it gives. */
+export type RewardItem = {
+  /** Unique within its reward. */
+  key: string;
+  itemId: string;
+  quantity: number;
+  /** Whether the item can fail to drop. */
+  isChance: boolean;
+};
+
+/**
+ * A reward's items apart from its other payouts, packages included, for lists that show items
+ * with their picture. Guaranteed copies of an item are added up; chance drops stay apart, since
+ * each rolls on its own. Stored rewards that no longer parse read as empty.
+ */
+export const splitReward = (
+  reward: Partial<QuestRewardType> | null | undefined,
+): { amounts: string[]; items: RewardItem[] } => {
+  const parsed = ObjectiveReward.safeParse(reward);
+  if (!reward || !parsed.success) return { amounts: [], items: [] };
+  const collapsed = collapseRewards(rewardPayloads(reward, parsed.data));
+  const items = new Map<string, RewardItem>();
+  collapsed.reward_items.forEach((entry, index) => {
+    // Saved packages can lack these fields; the payout fills them in the same way.
+    const chance = entry.number ?? 100;
+    if (chance <= 0) return;
+    const isChance = chance < 100;
+    const quantity = Math.max(1, Math.floor(entry.quantity ?? 1));
+    (entry.ids ?? []).forEach((itemId, position) => {
+      const key = isChance ? `${itemId}:${index}:${position}` : itemId;
+      items.set(key, {
+        key,
+        itemId,
+        isChance,
+        quantity: (items.get(key)?.quantity ?? 0) + quantity,
+      });
+    });
+  });
+  return {
+    amounts: getRewardArray({
+      ...collapsed,
+      reward_level: reward.reward_level,
+      reward_stats: reward.reward_stats,
+      reward_items: [],
+    }),
+    items: [...items.values()],
+  };
+};
+
 /**
  * The reward row shown on a quest card: the completion reward when it grants anything,
  * otherwise the rewards earned along its objectives, or undefined when neither grants any.

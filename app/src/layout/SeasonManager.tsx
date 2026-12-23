@@ -32,8 +32,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { RewardList } from "@/layout/RewardList";
 import SeasonForm from "@/layout/SeasonForm";
-import { getRewardArray } from "@/libs/objectives";
 import { showMutationToast } from "@/libs/toast";
 import { canChangeContent } from "@/utils/permissions";
 import { isWithinDateRange } from "@/utils/time";
@@ -416,20 +416,15 @@ export function SeasonManager() {
             <div>
               <h3 className="font-medium text-sm">Division Rewards</h3>
               <div className="mt-2 space-y-1">
-                {selectedSeason.rewards.map((division) => {
-                  const rewardSummary = getRewardArray(division.rewards).join(" • ");
-                  return (
-                    <div
-                      key={division.division}
-                      className="grid grid-cols-4 items-center justify-between rounded-md border bg-muted/50 px-3 py-2"
-                    >
-                      <span className="font-medium">{division.division}</span>
-                      <span className="col-span-3 text-muted-foreground text-sm">
-                        {rewardSummary}
-                      </span>
-                    </div>
-                  );
-                })}
+                {selectedSeason.rewards.map((division) => (
+                  <div
+                    key={division.division}
+                    className="rounded-md border bg-muted/50 px-3 py-2"
+                  >
+                    <p className="font-medium">{division.division}</p>
+                    <RewardList reward={division.rewards} />
+                  </div>
+                ))}
               </div>
             </div>
           </CardContent>
