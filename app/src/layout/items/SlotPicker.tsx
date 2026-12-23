@@ -6,7 +6,7 @@ import type { ItemSlot } from "@/drizzle/constants";
 import type { UserItemWithRelations, UserItemWithVariants } from "@/drizzle/schema";
 import ContentImage from "@/layout/ContentImage";
 import { EQUIPMENT_LAYOUT } from "@/layout/items/EquipmentFigure";
-import { rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import { applyActiveVariant } from "@/libs/item";
 import { rankSlotCandidates, slotName } from "@/libs/itemsPage";
 import { cn } from "@/libs/shadui";
