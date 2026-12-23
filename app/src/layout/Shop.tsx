@@ -475,7 +475,9 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
         </p>
       )}
       {item.itemType === "FURNITURE" && (
-        <p className="pb-3 text-sm">Furniture is delivered to your home storage.</p>
+        <p className="pb-3 text-sm">
+          Furniture is delivered to your home, under Furniture on the Home page.
+        </p>
       )}
       {allowance.isPending && <p>Loading purchase allowance…</p>}
       {allowance.isError && (

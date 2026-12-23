@@ -215,7 +215,9 @@ export function ShopInspector({
           )
         )}
         {item.itemType === "FURNITURE" && (
-          <p className="text-sm">Furniture is delivered to your home storage.</p>
+          <p className="text-sm">
+            Furniture is delivered to your home, under Furniture on the Home page.
+          </p>
         )}
         {hasBloodlineRoll && <BloodlineOdds rollOdds={rollOdds} inInspector />}
         <div className="bg-card flex flex-col gap-2 rounded-lg border p-3">

@@ -20,7 +20,8 @@ interface MergeAllStacksButtonProps {
   variant?: "button" | "menu";
   /** Item types the merge would change, shown on the label when known. */
   count?: number;
-  onMerged?: () => void;
+  /** Names the place too, also in the confirmation, where two can merge side by side. */
+  label?: string;
 }
 
 /** Confirm stack consolidation and reconcile both inventory views, including partial failures. */
@@ -28,7 +29,7 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
   storedAtHome,
   variant = "button",
   count,
-  onMerged,
+  label,
 }) => {
   const { prepareUserUpdate, updateUser } = useRequiredUserInfo();
   const {
@@ -61,9 +62,6 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
         ),
         reconcileCardMoves(mergedTypes),
       ]);
-      if (data.success) {
-        onMerged?.();
-      }
     },
     onError: async (error) => {
       // Report the failure before recovery reads so slow requests cannot delay feedback.
@@ -77,10 +75,11 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
   });
 
   const countLabel = count ? ` (${count})` : "";
+  const title = label ?? "Merge all stacks";
   return (
     <Confirm
-      title="Merge all stacks"
-      proceed_label="Merge all stacks"
+      title={title}
+      proceed_label={title}
       guardsSecondPress
       disabled={isPending}
       button={
@@ -89,15 +88,13 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
           variant={variant === "menu" ? "ghost" : "outline"}
           size="sm"
           className={variant === "menu" ? MENU_ROW : "gap-1.5"}
-          aria-label={
-            isPending ? "Merging all stacks" : `Merge all stacks${countLabel}`
-          }
-          hoverText="Merge all stacks"
+          aria-label={isPending ? "Merging all stacks" : `${title}${countLabel}`}
+          hoverText={title}
           disabled={isPending}
           aria-busy={isPending}
         >
           <Merge className="h-4 w-4" />
-          {isPending ? "Merging..." : `Merge stacks${countLabel}`}
+          {isPending ? "Merging..." : `${label ?? "Merge stacks"}${countLabel}`}
         </Button>
       }
       onAccept={(e) => {

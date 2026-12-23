@@ -154,6 +154,7 @@ export function ItemsWorkspace({
   renderGearActions,
   renderMenu,
   lastVisit = null,
+  initialMode = "gear",
 }: ItemsWorkspaceProps) {
   const isHome = home?.place === "home";
   const bag = isHome ? `home:${home.bucket}` : backpackBag;
@@ -177,7 +178,7 @@ export function ItemsWorkspace({
   );
   // Gear and Look show the character on the left; Home swaps in home storage. The backpack
   // stays on the right in every mode.
-  const [mode, setMode] = useState<ItemsMode>("gear");
+  const [mode, setMode] = useState<ItemsMode>(initialMode);
   // Phones show one side of Home at a time.
   const [homeSide, setHomeSide] = useState<ItemsPlace>("home");
   // Beside a small character the effects stay behind their count.
@@ -2238,7 +2239,7 @@ interface ItemsWorkspaceProps {
     unreachableReason?: string | null;
     /** The storage bucket switcher, under its title. */
     bagTabs: React.ReactNode;
-    /** Shown above the stored items, such as storage over its limit. */
+    /** Shown above the stored items, such as storage over its limit or where furniture is. */
     note?: React.ReactNode;
     /** Why a stack cannot be stored (`toHome`) or taken out now, if it cannot. */
     blockReason: (userItemId: string, toHome: boolean) => string | null;
@@ -2263,6 +2264,8 @@ interface ItemsWorkspaceProps {
    * since show New.
    */
   lastVisit?: Date | null;
+  /** What the page shows when it opens; the player switches from there. */
+  initialMode?: ItemsMode;
 }
 
 /** Where the backpack column looks: the carried bags or home storage. */
