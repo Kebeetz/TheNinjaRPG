@@ -32,7 +32,12 @@ export const ContentDetail: React.FC<ContentDetailProps> = ({
 }) => {
   return (
     <ContentBox title={title} subtitle={subtitle} defaultBackHref={backHref}>
-      <ItemWithEffects item={item} showEdit={showEdit} />
+      <ItemWithEffects
+        item={item}
+        showEdit={showEdit}
+        // Everyone may read an item's battle statistics, so its page links them.
+        showStatistic={showEdit === "item" ? "item" : undefined}
+      />
       {guide && (
         <p className="mt-4">
           <Link

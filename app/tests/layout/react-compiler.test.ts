@@ -128,6 +128,11 @@ const targets = [
   ["layout/CombatActions.tsx", ["ActionSelector", "ActionOption"]],
   ["layout/Combat.tsx", ["Combat"]],
   ["screens/combat/CombatScreen.tsx", ["CombatScreen"]],
+  ["screens/manual/item/ManualItemsScreen.tsx", ["ManualItemsScreen", "StaffActions"]],
+  [
+    "screens/manual/item/ItemFilterWindow.tsx",
+    ["ItemFilterWindow", "EffectSelect", "ChoiceSelect"],
+  ],
   ["screens/forum/thread.tsx", ["Thread", "ForumPost"]],
   ["screens/manual/staff/StaffAuditScreen.tsx", ["StaffAuditScreen"]],
   [

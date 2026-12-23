@@ -2,7 +2,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,6 +37,8 @@ export function FilterWindow<S extends string, K extends string>({
   noun = "item",
   onClose,
   onCloseAutoFocus,
+  title = "Filter and sort",
+  children,
 }: {
   sorts: { value: S; label: string }[];
   sort: S;
@@ -54,6 +56,10 @@ export function FilterWindow<S extends string, K extends string>({
   noun?: string;
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
+  /** The window's name, for lists without a choice of order. */
+  title?: string;
+  /** Choices only this list has, below the rarities. */
+  children?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -70,7 +76,7 @@ export function FilterWindow<S extends string, K extends string>({
       >
         <div className="flex h-[32px] shrink-0 items-center">
           <DialogTitle className="text-scaled-18/22 font-bold tracking-normal">
-            Filter and sort
+            {title}
           </DialogTitle>
           <DialogClose asChild>
             <Button
@@ -194,6 +200,7 @@ export function FilterWindow<S extends string, K extends string>({
               );
             })}
           </fieldset>
+          {children}
         </div>
         <div className={WINDOW_FOOT}>
           <Button variant="outline" className="bg-card" onClick={onClear}>

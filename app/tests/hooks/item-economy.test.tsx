@@ -32,8 +32,6 @@ import * as editContent from "@/layout/EditContent";
 import { EditContent } from "@/layout/EditContent";
 import * as furnitureEditor from "@/layout/FurnitureViewsEditor";
 import * as Image from "@/layout/Image";
-import * as itemFiltering from "@/layout/ItemFiltering";
-import * as ItemWithEffects from "@/layout/ItemWithEffects";
 import * as SuggestChange from "@/layout/SuggestChange";
 import * as pagination from "@/libs/pagination";
 import { setNullsToEmptyStrings } from "@/utils/typeutils";
@@ -817,17 +815,9 @@ describe("staff item selector refreshes", () => {
       getDeleteImpact: { useQuery: useImpactQuery },
       create: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       delete: { useMutation: useDeleteMutation },
+      clone: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
     });
     vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
-    vi.spyOn(itemFiltering, "default").mockImplementation(() => null);
-    vi.spyOn(itemFiltering, "useFiltering").mockReturnValue({
-      itemType: "ANY",
-      cf: { isReady: true },
-    } as never);
-    vi.spyOn(itemFiltering, "getFilter").mockReturnValue({} as never);
-    vi.spyOn(ItemWithEffects, "default").mockImplementation(({ deleteControl }) => (
-      <div>{deleteControl}</div>
-    ));
     const view = render(<ManualItems />, { wrapper });
     if (options?.openDialog !== false) {
       fireEvent.click(view.getByRole("button", { name: `Delete ${listedItem.name}` }));
