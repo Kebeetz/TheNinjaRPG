@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { useState } from "react";
 import * as client from "@/app/_trpc/client";
 import ItemShopPage from "@/app/[shell]/itemshop/page";
 import { TUTORIAL_ITEM_ID } from "@/drizzle/constants";
@@ -13,7 +12,6 @@ import * as preview from "@/layout/CharacterPreview";
 import * as ContentBox from "@/layout/ContentBox";
 import * as ContentImage from "@/layout/ContentImage";
 import * as Image from "@/layout/Image";
-import * as ItemShopFiltering from "@/layout/ItemShopFiltering";
 import Shop from "@/layout/Shop";
 import { resolveSpriteAppearance } from "@/libs/characterSprites/appearance";
 import * as pagination from "@/libs/pagination";
@@ -62,7 +60,6 @@ const tutorialItemQuery = vi.fn(() => ({ data: tutorialItem }));
 const homeInvalidation = vi.fn(async () => undefined);
 const invalidate = vi.fn(async () => undefined);
 const updateUser = vi.fn(async () => undefined);
-const setItemType = vi.fn();
 const catalogQuery = vi.fn(() => ({
   data: {
     pages: [
@@ -101,6 +98,9 @@ const renderShop = (ui: ReactNode) => {
     ),
   });
 };
+
+const openTab = (view: ReturnType<typeof render>, name: RegExp) =>
+  fireEvent.mouseDown(view.getByRole("tab", { name }), { button: 0, ctrlKey: false });
 
 const user = {
   level: 50,
@@ -179,24 +179,6 @@ beforeEach(() => {
   );
   // In place, so the catalog behind the window stays within reach of the queries.
   restoreDialog = stubDialog();
-  vi.spyOn(ItemShopFiltering, "ItemShopFiltering").mockImplementation(() => null);
-  vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation((defaultType) => {
-    const [itemType, updateItemType] = useState(defaultType);
-    const [name, setName] = useState("");
-    return {
-      itemType,
-      name,
-      setName,
-      setItemType: (value) => {
-        setItemType(value);
-        updateItemType(value);
-      },
-    } as ReturnType<typeof ItemShopFiltering.useShopFiltering>;
-  });
-  vi.spyOn(ItemShopFiltering, "getShopFilter").mockImplementation((state) => ({
-    itemType: state.itemType,
-    name: state.name,
-  }));
 });
 afterEach(async () => {
   cleanup();
@@ -276,7 +258,7 @@ describe("furniture catalog integration", () => {
         onAccessDenied: close,
       });
       expect(routing.useAwake).toHaveBeenCalledWith(user, { onUnavailable: close });
-      fireEvent.click(view.getByRole("button", { name: /Painted Cabinet/ }));
+      fireEvent.click(view.getByRole("button", { name: /^Sword/ }));
       expect(view.getByRole("dialog")).toBeTruthy();
       view.rerender(
         <ScreenNavigationProvider onBack={nextClose}>
@@ -299,17 +281,16 @@ describe("furniture catalog integration", () => {
 
   it("offers Furniture alongside ordinary item categories", () => {
     const view = renderShop(<Shop userData={user} defaultType="WEAPON" />);
-    expect(view.getByRole("tab", { name: "Weapons" })).toBeTruthy();
-    fireEvent.mouseDown(view.getByRole("tab", { name: "Furniture" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    expect(setItemType).toHaveBeenCalledWith("FURNITURE");
+    expect(view.getByRole("tab", { name: "Weapons 1", selected: true })).toBeTruthy();
+    expect(view.queryByRole("button", { name: /Painted Cabinet/ })).toBeNull();
+    openTab(view, /^Furniture 1$/);
+    expect(view.getByRole("button", { name: /Painted Cabinet/ })).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Sword/ })).toBeNull();
   });
 
   it("leaves Kessen cards and packs to the Card Master stall", () => {
     const view = renderShop(<Shop userData={user} defaultType="CONSUMABLE" />);
-    expect(view.queryByRole("tab", { name: "Cards" })).toBeNull();
+    expect(view.queryByRole("tab", { name: /^Cards/ })).toBeNull();
     expect(catalogQuery).toHaveBeenLastCalledWith(
       expect.objectContaining({ onlyInShop: true, kessenGoods: "exclude" }),
       expect.anything(),
@@ -329,61 +310,23 @@ describe("furniture catalog integration", () => {
     );
   });
 
-  it("keeps search filters and clears the purchase dialog when changing categories", async () => {
+  it("keeps the search and closes the buy window when changing categories", async () => {
     purchaseResult = { success: false, message: "Inventory is full" };
-    const view = renderShop(<Shop userData={user} defaultType="WEAPON" />);
-    fireEvent.change(view.getByRole("textbox"), { target: { value: "Painted" } });
+    const view = renderShop(<Shop userData={user} defaultType="FURNITURE" />);
+    fireEvent.change(view.getByRole("searchbox"), { target: { value: "painted" } });
     fireEvent.click(view.getByRole("button", { name: /Painted Cabinet/ }));
     await act(async () =>
       fireEvent.click(view.getByRole("button", { name: "Buy for 100 ryo" })),
     );
     expect(view.getByRole("alert").textContent).toBe("Inventory is full");
 
-    fireEvent.mouseDown(view.getByRole("tab", { name: "Furniture" }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    expect(catalogQuery).toHaveBeenLastCalledWith(
-      expect.objectContaining({ itemType: "FURNITURE", name: "Painted" }),
-      expect.anything(),
-    );
+    openTab(view, /^All/);
     expect(view.queryByRole("dialog")).toBeNull();
+    expect(view.queryByRole("button", { name: /^Sword/ })).toBeNull();
     expect(view.getByRole("tabpanel").querySelector("#tutorial-itemshop")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: /Painted Cabinet/ }));
     expect(view.getByRole("dialog")).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
-  });
-
-  it("keeps search and tutorial purchase state in sync with the compact category selector", async () => {
-    tutorialItem = {
-      ...furniture,
-      id: TUTORIAL_ITEM_ID,
-      name: "Shuriken",
-      itemType: "WEAPON",
-    };
-    const completeTutorialAction = vi.fn(async () => {});
-    vi.spyOn(routing, "usePublicPathname").mockReturnValue("/itemshop");
-    vi.spyOn(tutorial, "useTutorialStep").mockReturnValue({
-      currentStep: { id: "tools-buy-shuriken", page: "/itemshop" },
-      completeTutorialAction,
-    } as never);
-    const view = renderShop(<ItemShopScreen />);
-    fireEvent.change(view.getByRole("textbox"), { target: { value: "Shuriken" } });
-    fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
-    const category = view.getByRole("combobox", { name: "Category" });
-    fireEvent.keyDown(category, { key: "Enter" });
-    fireEvent.click(await view.findByRole("option", { name: "Furniture" }));
-    expect(catalogQuery).toHaveBeenLastCalledWith(
-      expect.objectContaining({ itemType: "FURNITURE", name: "Shuriken" }),
-      expect.anything(),
-    );
-    expect(view.queryByRole("dialog")).toBeNull();
-    expect(view.container.querySelector("#tutorial-itemshop-item")).toBeTruthy();
-    fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
-    await act(async () =>
-      fireEvent.click(view.getByRole("button", { name: "Buy for 100 ryo" })),
-    );
-    expect(completeTutorialAction).toHaveBeenCalledWith("buyItem");
   });
 
   it("leads the starter purchase with its consumable summary and keeps details available", async () => {
@@ -461,10 +404,8 @@ describe("furniture catalog integration", () => {
         { id: TUTORIAL_ITEM_ID },
         { enabled: true },
       );
-      fireEvent.mouseDown(view.getByRole("tab", { name: "Furniture" }), {
-        button: 0,
-        ctrlKey: false,
-      });
+      openTab(view, /^Furniture/);
+      fireEvent.change(view.getByRole("searchbox"), { target: { value: "cabinet" } });
       expect(view.container.querySelector("#tutorial-itemshop-item")).toBeTruthy();
       fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
       await act(async () =>
@@ -510,7 +451,6 @@ describe("furniture catalog integration", () => {
     const view = renderShop(<Shop userData={user} defaultType="FURNITURE" />);
     expect(catalogQuery).toHaveBeenCalledWith(
       expect.objectContaining({
-        itemType: "FURNITURE",
         onlyInShop: true,
         excludeExpiredFromStore: true,
         hidden: false,

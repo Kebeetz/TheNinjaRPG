@@ -667,7 +667,6 @@ describe("shop catalog", () => {
     "toasts a refusal after leaving the %s layout",
     (layout) => {
       const mobile = layout === "mobile";
-      vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
       const isMobile = vi.spyOn(mediaQuery, "useMediaQuery").mockReturnValue(mobile);
       const view = renderResponsiveShop();
       const finish = startBowPurchase(view, mobile);
@@ -1126,11 +1125,11 @@ describe("shop catalog", () => {
     const isMobile = vi.spyOn(mediaQuery, "useMediaQuery").mockReturnValue(true);
     const view = renderResponsiveShop();
     expect(isMobile).toHaveBeenCalledWith("(max-width: 599px)");
-    expect(view.getByRole("list", { name: "Shop items" })).toBeTruthy();
-    vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
+    expect(category(view)).toBeTruthy();
     isMobile.mockReturnValue(false);
     view.rerender(<Shop userData={user} defaultType="WEAPON" />);
-    expect(view.queryByRole("list", { name: "Shop items" })).toBeNull();
+    expect(view.queryByRole("combobox", { name: "Category" })).toBeNull();
+    expect(view.getByRole("tab", { name: "Weapons 2" })).toBeTruthy();
   });
 
   it("keeps the Card Master stall in its own layout on phones", () => {

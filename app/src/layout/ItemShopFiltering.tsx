@@ -20,8 +20,6 @@ interface ItemShopFilteringProps {
   state: ItemShopFilteringState;
   /** Popover trigger button id (unique when several shops on one page). */
   filterTriggerId?: string;
-  /** Show the trigger as an icon where its label would crowd a phone toolbar. */
-  iconOnly?: boolean;
 }
 
 const makeItemShopSchema = (types: readonly string[], itemTypeDefault?: ItemType) => {
@@ -46,8 +44,8 @@ const makeItemShopSchema = (types: readonly string[], itemTypeDefault?: ItemType
         label: "Name",
         type: "text",
         defaultValue: "",
-        // The mobile toolbar owns both partial names and checked items.
-        visibleIf: (context) => context !== "mobile",
+        // The toolbar owns both partial names and checked items.
+        visibleIf: () => false,
       },
       {
         id: "effect",
@@ -105,13 +103,9 @@ const ItemShopFiltering: React.FC<ItemShopFilteringProps> = (props) => {
   return (
     <ContentFiltering
       schema={itemShopSchema}
-      context={props.iconOnly ? "mobile" : undefined}
       state={props.state.cf}
-      triggerLabel={props.iconOnly ? undefined : "Filters"}
-      buttonSize={props.iconOnly ? "icon" : undefined}
-      triggerClassName={
-        props.iconOnly ? "pointer-coarse:h-[44px] pointer-coarse:w-[44px]" : undefined
-      }
+      buttonSize="icon"
+      triggerClassName="pointer-coarse:h-[44px] pointer-coarse:w-[44px]"
       buttonVariant="outline"
       triggerButtonId={props.filterTriggerId ?? "filter-item"}
     />
@@ -133,7 +127,6 @@ export const useShopFiltering = (defaultType: ItemType) => {
     ...cf.values,
     cf,
     setName: cf.setters.name,
-    setItemType: cf.setters.itemType as React.Dispatch<React.SetStateAction<ItemType>>,
   };
 };
 

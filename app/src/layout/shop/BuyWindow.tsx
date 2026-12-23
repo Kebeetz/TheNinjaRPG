@@ -38,6 +38,7 @@ import {
   shopItemPrices,
   shopQuickAmounts,
 } from "@/libs/shop";
+import { SHOP_ART_WIDTH } from "@/libs/shopCatalog";
 import type { UserWithRelations } from "@/routers/profile";
 import { canChangeContent, getContentRole, isStaffRole } from "@/utils/permissions";
 import { formatConjunctionList } from "@/utils/string";
@@ -57,6 +58,7 @@ export function BuyWindow({
   silverRoutes,
   isStarterPurchase = false,
   returnFocusRef,
+  fallbackFocusRef,
   onClose,
   onPurchased,
 }: BuyWindowProps) {
@@ -150,6 +152,9 @@ export function BuyWindow({
           if (returnFocusRef.current?.isConnected) {
             event.preventDefault();
             returnFocusRef.current.focus();
+          } else if (fallbackFocusRef.current) {
+            event.preventDefault();
+            fallbackFocusRef.current.focus({ preventScroll: true });
           }
         }}
         // Enter buys straight after opening; a focused control keeps its own Enter.
@@ -173,7 +178,12 @@ export function BuyWindow({
         >
           <div className="flex items-start gap-[4px]">
             <div className="min-w-0 flex-1">
-              <ItemHeading item={item} titleAs={DialogTitle} artClassName={BIG_ART}>
+              <ItemHeading
+                item={item}
+                titleAs={DialogTitle}
+                artClassName={BIG_ART}
+                artRenditionWidth={SHOP_ART_WIDTH}
+              >
                 {showsOwned && inventory && (
                   <span>
                     You own {getTotalItemQuantity(inventory, item.id).toLocaleString()}
@@ -491,7 +501,7 @@ const SHORT_SCREEN_WINDOW = "[@media(max-height:500px)]:overflow-y-auto";
 const SHORT_SCREEN_BODY =
   "[@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible";
 
-/** The window's picture: 128px, the size its file is served at. */
+/** The size of the window's picture. */
 const BIG_ART = "h-[128px] w-[128px]";
 
 const NOTE = "text-muted-foreground text-scaled-12/16 font-normal";
@@ -516,6 +526,8 @@ interface BuyWindowProps {
   isStarterPurchase?: boolean;
   /** The tile that opened the window, focused again when it closes. */
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** Takes the focus when a purchase has removed that tile from the list. */
+  fallbackFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onPurchased: (itemId: string) => void;
 }
