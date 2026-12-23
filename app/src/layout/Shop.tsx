@@ -23,14 +23,9 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import {
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import type { MouseEventHandler, ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { RouterOutputs } from "@/app/_trpc/client";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,7 +40,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getPurchasedAllowances } from "@/deltas/item";
 import {
-  EXPRESS_TRIALS_SHURIKEN,
   ItemTypes,
   KESSEN_CARD_SELL_VALUES,
   KESSEN_COPY_LIMITS,
@@ -66,26 +60,29 @@ import {
   ItemShopFiltering,
   useShopFiltering,
 } from "@/layout/ItemShopFiltering";
-import ItemWithEffects, { KessenPackRules } from "@/layout/ItemWithEffects";
+import { KessenPackRules } from "@/layout/ItemWithEffects";
 import { itemCardDisplay } from "@/layout/items/cardDisplay";
 import { WaxSealGlyph } from "@/layout/kessen/glyphs";
 import { kessenPackArt, kessenRenditionWidth } from "@/layout/kessen/kessenArt";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
-import { ShopItemPreview } from "@/layout/ShopItemPreview";
-import { UncontrolledSliderField } from "@/layout/SliderField";
+import { BuyWindow } from "@/layout/shop/BuyWindow";
 import { MobileShop } from "@/layout/shop/MobileShop";
 import { isKessenGood } from "@/libs/kessen/cardSale";
 import { KESSEN_FACTION_NAMES, kessenVillagePackFaction } from "@/libs/kessen/packs";
 import { useInfinitePagination } from "@/libs/pagination";
 import { cn } from "@/libs/shadui";
+import type { ShopPrice } from "@/libs/shop";
 import {
   canAffordShopPrice,
   getMaxItemShopPurchaseQuantity,
   getShopDiscounts,
   getShopStackPrice,
   isItemAvailableInStore,
+  missingForPrices,
+  shopCurrencyName,
   shopItemDiscountFactor,
+  shopItemPrices,
 } from "@/libs/shop";
 import { showMutationToast } from "@/libs/toast";
 import { isTutorialItemBuyStep, isTutorialPageMatch } from "@/libs/tutorial";
@@ -123,7 +120,6 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
   const { userData, defaultType, minCost, minRepsCost, minSeichiSilverCost, catalog } =
     props;
 
-  const { prepareUserUpdate, updateUser } = useUserInfo();
   // The Card Master stall sits under its own heading: one line of copy, card wording and
   // text no smaller than the stall's 12 px body size.
   const cardStall = !!props.cardStall;
@@ -132,29 +128,13 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
     enabled: cardStall,
     staleTime: 60_000,
   });
-  const hubCache = useKessenHubCache();
   const [stallFaction, setStallFaction] = useState<KessenFaction | "ALL">("ALL");
   const [hideMaxed, setHideMaxed] = useState(false);
   const silverCopy = SILVER_COPY[catalog?.silverLabel ?? "seichi"];
 
-  const [isOpen, setIsOpen] = useState<boolean>(false);
   const [item, setItem] = useState<Item | undefined>(undefined);
-  const [requestedStacksize, setStacksize] = useState<number>(1);
-  const [purchaseError, setPurchaseError] = useState<string | null>(null);
-  const allowance = api.item.getPurchaseAllowance.useQuery(
-    { id: item?.id ?? "" },
-    { enabled: isOpen && !!item, staleTime: 0, refetchInterval: 30_000 },
-  );
-  const maxPurchaseQuantity = Math.min(
-    item?.canStack ? getMaxItemShopPurchaseQuantity(item.stackSize) : 1,
-    allowance.data?.remaining ?? Number.POSITIVE_INFINITY,
-  );
-  const stacksize = Math.min(requestedStacksize, Math.max(1, maxPurchaseQuantity));
-  const canPurchaseQuantity =
-    !!allowance.data &&
-    !allowance.isError &&
-    stacksize >= 1 &&
-    stacksize <= maxPurchaseQuantity;
+  // The tile that opened the buy window takes the focus back when it closes.
+  const openerRef = useRef<HTMLButtonElement | null>(null);
   const [lastElement, setLastElement] = useState<HTMLDivElement | null>(null);
   const filteringState = useShopFiltering(defaultType);
   const isAwake = useAwake(userData, { onUnavailable: props.onBack });
@@ -162,22 +142,6 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
     () => (props.restrictTypes?.length ? props.restrictTypes : GENERAL_SHOP_ITEM_TYPES),
     [props.restrictTypes],
   );
-
-  const utils = api.useUtils();
-
-  const hasBloodlineRoll = item?.effects.some(
-    (effect) => effect.type === "rollbloodline",
-  );
-  const rollOdds = api.item.getBloodlineRollOdds.useQuery(
-    { id: item?.id ?? "" },
-    { enabled: isOpen && !!hasBloodlineRoll, staleTime: 0 },
-  );
-  const canReviewRollOdds =
-    !hasBloodlineRoll ||
-    (!rollOdds.isFetching &&
-      !rollOdds.isError &&
-      !!rollOdds.data?.length &&
-      rollOdds.data.every((roll) => roll.outcomes.length > 0));
 
   const {
     data: items,
@@ -217,18 +181,6 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
     isTutorialItemBuyStep(currentStep) &&
     isTutorialPageMatch(currentStep?.page, props.tutorialPage ?? pathname);
 
-  const isStarterPurchase = isItemBuyStep && item?.id === TUTORIAL_ITEM_ID;
-
-  const setItemConfirmOpen: Dispatch<SetStateAction<boolean>> = (open) => {
-    const next = typeof open === "function" ? open(isOpen) : open;
-    setIsOpen(next);
-    if (!next) {
-      setPurchaseError(null);
-      setItem(undefined);
-      setStacksize(1);
-    }
-  };
-
   const { data: tutorialItem } = api.item.get.useQuery(
     { id: TUTORIAL_ITEM_ID },
     { enabled: isItemBuyStep },
@@ -255,49 +207,12 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
     placeholderData: (previous) => previous,
   });
 
-  const { mutate: purchase, isPending: isPurchasing } = api.item.buy.useMutation({
-    onMutate: () => ({
-      revision: prepareUserUpdate(),
-      hub: hubCache.prepareHubUpdate(),
-      allowanceKey: stallAllowanceKey,
-    }),
-    onSuccess: (data, variables, snapshots) => {
-      if (data.success) saveFeedback.report(data);
-      else showMutationToast(data, { hideSuccess: true, hideError: true });
-      const revision = snapshots?.revision;
-      if (data.success) {
-        setItemConfirmOpen(false);
-        void updateUser(data.userPatch, { revision, delta: data.userDelta });
-        if (cardStall && snapshots) {
-          void hubCache.creditHubGrants(
-            [{ itemId: variables.itemId, quantity: variables.stack }],
-            snapshots.hub,
-          );
-        }
-        void utils.item.getUserItems.invalidate();
-        void utils.item.getPurchaseAllowance.invalidate();
-        if (snapshots?.allowanceKey.ids.length) {
-          utils.item.getPurchaseAllowances.setData(snapshots.allowanceKey, (current) =>
-            current
-              ? getPurchasedAllowances(current, variables.itemId, variables.stack)
-              : current,
-          );
-        }
-        if (item?.itemType === "FURNITURE") {
-          void utils.home.getUserHome.invalidate();
-        }
-        if (isItemBuyStep && variables.itemId === TUTORIAL_ITEM_ID) {
-          void completeTutorialAction("buyItem");
-        }
-      } else {
-        setPurchaseError(data.message);
-        void allowance.refetch();
-        if (snapshots?.allowanceKey.ids.length)
-          void utils.item.getPurchaseAllowances.invalidate(snapshots.allowanceKey);
-      }
-    },
-    onError: (error) => setPurchaseError(error.message),
-  });
+  const handlePurchased = (result: RouterOutputs["item"]["buy"], itemId: string) => {
+    saveFeedback.report(result);
+    setItem(undefined);
+    if (isItemBuyStep && itemId === TUTORIAL_ITEM_ID)
+      void completeTutorialAction("buyItem");
+  };
 
   // Kessen goods keep their listed prices: discounts would undercut the packs' ryo sink.
   const discountsFor = (row: Item | undefined) =>
@@ -305,36 +220,6 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
       ? []
       : getShopDiscounts(userData, userData.village?.structures, row);
   const discounts = discountsFor(item);
-  const selectedItemFactor = item ? shopItemDiscountFactor(discounts) : 1;
-  const totalDiscount = discounts.reduce((acc, d) => acc + d.value, 0);
-
-  const selectedPrice = getShopStackPrice(item, stacksize, selectedItemFactor);
-  const { ryoCost, repsCost, seichiSilverCost } = selectedPrice;
-  const canAfford = canAffordShopPrice(userData, selectedPrice);
-  const costs = [
-    ...(ryoCost > 0 ? [`${ryoCost.toLocaleString()} ryo`] : []),
-    ...(repsCost > 0 ? [`${repsCost.toLocaleString()} reputation points`] : []),
-    ...(seichiSilverCost > 0
-      ? [`${seichiSilverCost.toLocaleString()} ${silverCopy.purchase}`]
-      : []),
-  ];
-  const missing = [
-    ...(ryoCost > userData.money
-      ? [`${(ryoCost - userData.money).toLocaleString()} more ryo`]
-      : []),
-    ...(repsCost > userData.reputationPoints
-      ? [
-          `${(repsCost - userData.reputationPoints).toLocaleString()} more reputation points`,
-        ]
-      : []),
-    ...(seichiSilverCost > userData.seichiSilver
-      ? [
-          `${(seichiSilverCost - userData.seichiSilver).toLocaleString()} more ${silverCopy.purchase}`,
-        ]
-      : []),
-  ];
-  const costString = `Buy for ${costs.join(", ")}`;
-  const missingString = `Need ${missing.join(", ")}`;
 
   const catalogSearchId = catalog?.searchId ?? "shop-catalog-search";
   const catalogListDomId =
@@ -350,14 +235,6 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
           max: KESSEN_COPY_LIMITS[row.rarity],
         }
       : null;
-  const selectedCopies = item ? copiesOf(item) : null;
-  // Copies of this purchase beyond what a deck can hold.
-  const selectedSurplus = selectedCopies
-    ? Math.min(
-        stacksize,
-        Math.max(0, selectedCopies.owned + stacksize - selectedCopies.max),
-      )
-    : 0;
 
   const selectedItemType = filteringState.itemType as ItemType;
   const tabLabels = cardStall ? CARD_STALL_TAB_LABEL : SHOP_ITEM_TYPE_TAB_LABEL;
@@ -384,320 +261,43 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
 
   if (!isAwake) return <Loader explanation="Redirecting because not awake" />;
 
-  const quantitySlider =
-    item?.canStack && item.stackSize > 1 && maxPurchaseQuantity > 0 ? (
-      <UncontrolledSliderField
-        id="stackSize"
-        label={`How many to buy: ${stacksize}`}
-        value={stacksize}
-        min={1}
-        max={maxPurchaseQuantity}
-        setValue={setStacksize}
+  const purchaseWindow =
+    item &&
+    (cardStall ? (
+      <StallPurchaseModal
+        key={item.id}
+        item={item}
+        copies={copiesOf(item)}
+        userData={userData}
+        allowanceKey={stallAllowanceKey}
+        onClose={() => setItem(undefined)}
+        onPurchased={handlePurchased}
       />
-    ) : undefined;
+    ) : (
+      <BuyWindow
+        key={item.id}
+        item={item}
+        userData={userData}
+        ryoFactor={shopItemDiscountFactor(discounts)}
+        discounts={discounts}
+        silverName={silverCopy.purchase}
+        silverRoutes={catalog?.silverRoutes}
+        isStarterPurchase={isItemBuyStep && item.id === TUTORIAL_ITEM_ID}
+        returnFocusRef={openerRef}
+        onClose={() => setItem(undefined)}
+        onPurchased={handlePurchased}
+      />
+    ));
 
-  const purchaseModal = isOpen && item && (
-    <Modal
-      id="tutorial-itemshop-confirmPurchase"
-      title={cardStall || isStarterPurchase ? `Buy ${item.name}` : "Confirm Purchase"}
-      proceed_label={
-        isPurchasing
-          ? undefined
-          : allowance.data?.remaining === 0
-            ? `Limit reached ${PURCHASE_LIMIT_PERIODS[allowance.data.period]?.label ?? ""}`.trim()
-            : !canAfford
-              ? missingString
-              : cardStall && selectedSurplus > 0
-                ? `Buy ${selectedSurplus === 1 ? "surplus copy" : "with surplus"} · ${ryoCost.toLocaleString()} ryo`
-                : costString
-      }
-      isOpen={isOpen}
-      setIsOpen={setItemConfirmOpen}
-      isLoading={isPurchasing}
-      keepOpenOnAccept
-      proceedDisabled={!canReviewRollOdds || !canPurchaseQuantity || isPurchasing}
-      onAccept={() => {
-        if (!canReviewRollOdds || !canPurchaseQuantity || isPurchasing) return;
-        setPurchaseError(null);
-        if (canAfford) {
-          purchase({
-            itemId: item.id,
-            stack: stacksize,
-            villageId: userData.villageId,
-          });
-        } else {
-          setItemConfirmOpen(false);
-        }
-      }}
-      confirmClassName={
-        cardStall
-          ? canAfford
-            ? undefined
-            : STALL.cannotBuy
-          : canAfford
-            ? "bg-blue-600 text-white hover:bg-blue-700"
-            : "bg-red-600 text-white hover:bg-red-700"
-      }
-      className={
-        cardStall ? STALL.dialog : isStarterPurchase ? "md:max-w-lg" : undefined
-      }
-      bodyClassName={cardStall ? "text-base" : undefined}
-      footerClassName={
-        cardStall ? STALL.dialogFooter : isStarterPurchase ? "gap-3" : undefined
-      }
-      closeButton={!cardStall}
-      footerExtra={
-        cardStall ? (
-          <>
-            {/* Price, balance and the limit stay above the buttons while the body scrolls. */}
-            {!isPurchasing && (
-              <StallPurchaseSummary
-                itemId={item.id}
-                totalPrice={ryoCost}
-                eachPrice={getShopStackPrice(item, 1, 1).ryoCost}
-                money={userData.money}
-                allowance={allowance.data ?? null}
-                quantity={stacksize}
-                maxQuantity={
-                  item.canStack && item.stackSize > 1
-                    ? Math.max(0, maxPurchaseQuantity)
-                    : 1
-                }
-                setQuantity={setStacksize}
-              />
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isPurchasing}
-              onClick={() => setItemConfirmOpen(false)}
-              className="order-1"
-            >
-              Close
-            </Button>
-          </>
-        ) : undefined
-      }
-    >
-      {seichiSilverCost > userData.seichiSilver && catalog?.silverRoutes}
-      {purchaseError && (
-        <p role="alert" className="text-destructive">
-          {purchaseError}
-        </p>
-      )}
-      {item.itemType === "FURNITURE" && (
-        <p className="pb-3 text-sm">Furniture is delivered to your home storage.</p>
-      )}
-      {allowance.isPending && <p>Loading purchase allowance…</p>}
-      {allowance.isError && (
-        <p role="alert">
-          Could not load purchase allowance.{" "}
-          <Button onClick={() => void allowance.refetch()}>Retry</Button>
-        </p>
-      )}
-      {cardStall && !isPurchasing && (
-        <StallPurchaseDetails
-          item={item}
-          copies={copiesOf(item)}
-          surplus={selectedSurplus}
-          quantity={stacksize}
-        />
-      )}
-      {!cardStall && allowance.data?.limit != null && (
-        <p className="pb-3 text-sm">
-          {`Limit: ${allowance.data.limit} units ${allowance.data.period.toLowerCase()} (UTC${allowance.data.period === "WEEKLY" ? ", resets Monday" : ""}). Purchased: ${allowance.data.purchased}. Remaining: ${allowance.data.remaining}.`}
-        </p>
-      )}
-      {!cardStall && !isStarterPurchase && (
-        <div className="grid grid-cols-2 gap-2 pb-3">
-          <div className="rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
-            <h4 className="mb-2 font-semibold text-sm">Your Currency</h4>
-            <div className="grid grid-cols-1 gap-1 text-sm">
-              <div className="flex justify-between">
-                <span>Ryo:</span>
-                <span className="font-mono">{userData.money.toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Reputation Points:</span>
-                <span className="font-mono">
-                  {userData.reputationPoints.toLocaleString()}
-                </span>
-              </div>
-              {userData.seichiSilver > 0 && (
-                <div className="flex justify-between">
-                  <span>{silverCopy.wallet}</span>
-                  <span className="font-mono">
-                    {userData.seichiSilver.toLocaleString()}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-          {discounts.length > 0 && (
-            <div className="rounded-lg border border-green-200 bg-green-50 p-3 dark:border-green-800 dark:bg-green-900/20">
-              <h4 className="mb-2 font-semibold text-green-800 text-sm dark:text-green-200">
-                Active Discounts ({totalDiscount}% total)
-              </h4>
-              <div className="space-y-1 text-sm">
-                {discounts.map((discount) => (
-                  <div
-                    key={discount.label}
-                    className="flex justify-between text-green-700 dark:text-green-300"
-                  >
-                    <span className="capitalize">{discount.label}:</span>
-                    <span className="font-mono">{discount.value}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {!isPurchasing && !cardStall && (
-        <>
-          {hasBloodlineRoll && (
-            <div
-              className="rounded-lg border bg-background p-3 text-sm"
-              aria-live="polite"
-            >
-              <h4 className="font-semibold">Bloodline odds</h4>
-              {rollOdds.isFetching ? (
-                <Loader explanation="Loading your possible bloodlines" />
-              ) : rollOdds.isError || !rollOdds.data?.length ? (
-                <div className="space-y-2">
-                  <p>Could not load the odds. Please retry before buying.</p>
-                  <Button variant="outline" onClick={() => void rollOdds.refetch()}>
-                    Retry
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-muted-foreground">
-                    Odds per use with your current village and roll history. Each use
-                    rolls again; changing villages or rolling bloodlines can change the
-                    pool. A successful roll replaces your equipped bloodline.
-                  </p>
-                  {rollOdds.data.length > 1 && (
-                    <p>
-                      Rolls run in order; the last successful roll determines your
-                      bloodline.
-                    </p>
-                  )}
-                  {rollOdds.data.map((roll, index) => (
-                    <div key={`${roll.rank}-${index}`}>
-                      <p className="font-medium">
-                        {roll.rank}-rank roll
-                        {roll.outcomes.length > 0 && `: ${roll.successChance}% success`}
-                      </p>
-                      {roll.outcomes.length === 0 ? (
-                        <p role="alert">
-                          No bloodlines are currently available for this roll.
-                        </p>
-                      ) : (
-                        <ul>
-                          {roll.outcomes.map((outcome) => (
-                            <li key={outcome.id} className="flex justify-between gap-3">
-                              <span className="min-w-0 break-words">
-                                {outcome.name}
-                              </span>
-                              <span className="shrink-0 tabular-nums">
-                                {outcome.chance.toLocaleString(undefined, {
-                                  maximumFractionDigits: 4,
-                                })}
-                                %
-                              </span>
-                            </li>
-                          ))}
-                          {roll.successChance < 100 && (
-                            <li>No new bloodline: {100 - roll.successChance}%</li>
-                          )}
-                        </ul>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          {isStarterPurchase ? (
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-3">
-                <ContentImage
-                  image={item.image}
-                  alt={item.name}
-                  className="w-20 shrink-0"
-                />
-                <div className="min-w-0 space-y-1">
-                  <p className="font-semibold">
-                    {getShopStackPrice(
-                      item,
-                      1,
-                      selectedItemFactor,
-                    ).ryoCost.toLocaleString()}{" "}
-                    ryo each
-                  </p>
-                  <p>You have {userData.money.toLocaleString()} ryo.</p>
-                  <p>Range: {item.range} tiles.</p>
-                  {item.destroyOnUse && <p>One is used up each time you throw it.</p>}
-                </div>
-              </div>
-              {quantitySlider}
-              <details className="group bg-muted/40 rounded-md border">
-                <summary
-                  data-enter-ignore
-                  className="text-primary flex min-h-[40px] cursor-pointer list-none items-center justify-between gap-2 px-3 font-semibold pointer-coarse:min-h-[44px] [&::-webkit-details-marker]:hidden"
-                >
-                  Advanced item details
-                  <ChevronDown
-                    className="h-[16px] w-[16px] shrink-0 group-open:rotate-180 motion-safe:transition-transform"
-                    aria-hidden
-                  />
-                </summary>
-                <ItemWithEffects
-                  item={item}
-                  showEdit="item"
-                  showStatistic="item"
-                  shopRyoPrice={getShopStackPrice(item, 1, selectedItemFactor).ryoCost}
-                />
-              </details>
-            </div>
-          ) : (
-            <>
-              <ItemWithEffects
-                item={item}
-                key={item.id}
-                notice={<ShopItemPreview item={item} />}
-                showEdit="item"
-                showStatistic="item"
-                shopRyoPrice={getShopStackPrice(item, 1, selectedItemFactor).ryoCost}
-              />
-              {quantitySlider}
-            </>
-          )}
-        </>
-      )}
-      {isPurchasing && <Loader explanation={`Purchasing ${item.name}`} />}
-    </Modal>
-  );
-
-  const selectRow = (row: Item) => {
-    if (item?.id === row.id) {
-      setItemConfirmOpen(false);
-    } else {
-      setItem(row);
-      setStacksize(
-        isItemBuyStep && row.id === TUTORIAL_ITEM_ID && row.canStack
-          ? EXPRESS_TRIALS_SHURIKEN
-          : 1,
-      );
-      setIsOpen(true);
-    }
+  const selectRow = (row: Item, opener: HTMLButtonElement) => {
+    openerRef.current = opener;
+    setItem(item?.id === row.id ? undefined : row);
   };
 
   /** Close item inspection when either category control changes the catalog. */
   const selectCategory = (value: string) => {
     filteringState.setItemType(value as ItemType);
-    setItemConfirmOpen(false);
+    setItem(undefined);
   };
 
   const catalogBody = (
@@ -910,7 +510,7 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                       <li
                         key={row.id}
                         id={
-                          row.id === TUTORIAL_ITEM_ID && !isOpen
+                          row.id === TUTORIAL_ITEM_ID && !item
                             ? "tutorial-itemshop-item"
                             : undefined
                         }
@@ -928,7 +528,7 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                                 (entry) => entry.itemId === row.id,
                               ) ?? null
                             }
-                            onSelect={() => selectRow(row)}
+                            onSelect={(event) => selectRow(row, event.currentTarget)}
                           />
                         ) : (
                           <ShopCatalogCard
@@ -944,7 +544,7 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
                                 : 0
                             }
                             seichiCatalogWord={silverCopy.catalog}
-                            onSelect={() => selectRow(row)}
+                            onSelect={(event) => selectRow(row, event.currentTarget)}
                           />
                         )}
                       </li>
@@ -971,7 +571,7 @@ const DesktopShop: React.FC<ShopProps> = (props) => {
         </TabsContent>
       </Tabs>
 
-      {purchaseModal}
+      {purchaseWindow}
     </>
   );
 
@@ -1028,7 +628,7 @@ function ShopCatalogCard({
   silverMissing: number;
   item: Item;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: MouseEventHandler<HTMLButtonElement>;
   ryoPrice: number;
   canAfford: boolean;
   seichiCatalogWord: string;
@@ -1130,7 +730,7 @@ function StallCatalogCard({
 }: {
   item: Item;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: MouseEventHandler<HTMLButtonElement>;
   ryoPrice: number;
   canAfford: boolean;
   /** Owned copies against the deck limit, for single cards. */
@@ -1230,6 +830,186 @@ function StallCatalogCard({
         </span>
       )}
     </button>
+  );
+}
+
+/**
+ * The Card Master's confirmation: the card or pack with its copies and rules in the body,
+ * and the total, the limit left and the quantity above the buttons.
+ */
+function StallPurchaseModal({
+  item,
+  copies,
+  userData,
+  allowanceKey,
+  onClose,
+  onPurchased,
+}: {
+  item: Item;
+  /** Owned copies against the deck limit, for single cards. */
+  copies: { owned: number; max: number } | null;
+  userData: NonNullable<UserWithRelations>;
+  /** The stall's batched allowances, patched after a purchase. */
+  allowanceKey: { ids: string[] };
+  onClose: () => void;
+  onPurchased: (result: RouterOutputs["item"]["buy"], itemId: string) => void;
+}) {
+  const { prepareUserUpdate, updateUser } = useUserInfo();
+  const utils = api.useUtils();
+  const hubCache = useKessenHubCache();
+  const [requestedQuantity, setQuantity] = useState(1);
+  const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const allowance = api.item.getPurchaseAllowance.useQuery(
+    { id: item.id },
+    { staleTime: 0, refetchInterval: 30_000 },
+  );
+  const maxQuantity = Math.min(
+    item.canStack ? getMaxItemShopPurchaseQuantity(item.stackSize) : 1,
+    allowance.data?.remaining ?? Number.POSITIVE_INFINITY,
+  );
+  const quantity = Math.min(requestedQuantity, Math.max(1, maxQuantity));
+  const canPurchaseQuantity =
+    !!allowance.data && !allowance.isError && quantity <= maxQuantity;
+
+  const { mutate: purchase, isPending: isPurchasing } = api.item.buy.useMutation({
+    onMutate: () => ({
+      revision: prepareUserUpdate(),
+      hub: hubCache.prepareHubUpdate(),
+      allowanceKey,
+    }),
+    onSuccess: (data, variables, snapshots) => {
+      if (data.success) {
+        void updateUser(data.userPatch, {
+          revision: snapshots?.revision,
+          delta: data.userDelta,
+        });
+        if (snapshots) {
+          void hubCache.creditHubGrants(
+            [{ itemId: variables.itemId, quantity: variables.stack }],
+            snapshots.hub,
+          );
+        }
+        void utils.item.getUserItems.invalidate();
+        void utils.item.getPurchaseAllowance.invalidate();
+        if (snapshots?.allowanceKey.ids.length) {
+          utils.item.getPurchaseAllowances.setData(snapshots.allowanceKey, (current) =>
+            current
+              ? getPurchasedAllowances(current, variables.itemId, variables.stack)
+              : current,
+          );
+        }
+        onPurchased(data, variables.itemId);
+      } else {
+        showMutationToast(data, { hideSuccess: true, hideError: true });
+        setPurchaseError(data.message);
+        void allowance.refetch();
+        if (snapshots?.allowanceKey.ids.length)
+          void utils.item.getPurchaseAllowances.invalidate(snapshots.allowanceKey);
+      }
+    },
+    onError: (error) => setPurchaseError(error.message),
+  });
+
+  // Kessen goods keep their listed prices, so no discount applies.
+  const price = getShopStackPrice(item, quantity, 1);
+  const canAfford = canAffordShopPrice(userData, price);
+  const prices = shopItemPrices(item, 1, quantity);
+  const missing = missingForPrices(prices, {
+    ryo: userData.money,
+    rep: userData.reputationPoints,
+    silver: userData.seichiSilver,
+  });
+  const nameOf = ({ currency }: ShopPrice) =>
+    shopCurrencyName(currency, SILVER_COPY.seichi.purchase);
+  // Copies of this purchase beyond what a deck can hold.
+  const surplus = copies
+    ? Math.min(quantity, Math.max(0, copies.owned + quantity - copies.max))
+    : 0;
+  const buyLabel =
+    allowance.data?.remaining === 0
+      ? `Limit reached ${PURCHASE_LIMIT_PERIODS[allowance.data.period]?.label ?? ""}`.trim()
+      : !canAfford
+        ? `Need ${missing.map((entry) => `${entry.amount.toLocaleString()} more ${nameOf(entry)}`).join(", ")}`
+        : surplus > 0
+          ? `Buy ${surplus === 1 ? "surplus copy" : "with surplus"} · ${price.ryoCost.toLocaleString()} ryo`
+          : `Buy for ${prices.map((entry) => `${entry.amount.toLocaleString()} ${nameOf(entry)}`).join(", ")}`;
+
+  return (
+    <Modal
+      id="tutorial-itemshop-confirmPurchase"
+      title={`Buy ${item.name}`}
+      proceed_label={isPurchasing ? undefined : buyLabel}
+      isOpen
+      setIsOpen={(open) => {
+        if (!open) onClose();
+      }}
+      isLoading={isPurchasing}
+      keepOpenOnAccept
+      proceedDisabled={!canPurchaseQuantity || isPurchasing}
+      onAccept={() => {
+        if (!canPurchaseQuantity || isPurchasing) return;
+        setPurchaseError(null);
+        if (canAfford)
+          purchase({ itemId: item.id, stack: quantity, villageId: userData.villageId });
+        else onClose();
+      }}
+      confirmClassName={canAfford ? undefined : STALL.cannotBuy}
+      className={STALL.dialog}
+      bodyClassName="text-base"
+      footerClassName={STALL.dialogFooter}
+      closeButton={false}
+      footerExtra={
+        <>
+          {/* Price, balance and the limit stay above the buttons while the body scrolls. */}
+          {!isPurchasing && (
+            <StallPurchaseSummary
+              itemId={item.id}
+              totalPrice={price.ryoCost}
+              eachPrice={getShopStackPrice(item, 1, 1).ryoCost}
+              money={userData.money}
+              allowance={allowance.data ?? null}
+              quantity={quantity}
+              maxQuantity={
+                item.canStack && item.stackSize > 1 ? Math.max(0, maxQuantity) : 1
+              }
+              setQuantity={setQuantity}
+            />
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isPurchasing}
+            onClick={onClose}
+            className="order-1"
+          >
+            Close
+          </Button>
+        </>
+      }
+    >
+      {purchaseError && (
+        <p role="alert" className="text-destructive">
+          {purchaseError}
+        </p>
+      )}
+      {allowance.isPending && <p>Loading purchase allowance…</p>}
+      {allowance.isError && (
+        <p role="alert">
+          Could not load purchase allowance.{" "}
+          <Button onClick={() => void allowance.refetch()}>Retry</Button>
+        </p>
+      )}
+      {isPurchasing ? (
+        <Loader explanation={`Purchasing ${item.name}`} />
+      ) : (
+        <StallPurchaseDetails
+          item={item}
+          copies={copies}
+          surplus={surplus}
+          quantity={quantity}
+        />
+      )}
+    </Modal>
   );
 }
 
@@ -1486,12 +1266,10 @@ const SILVER_COPY = {
   seichi: {
     catalog: "seichi",
     purchase: "seichi silver",
-    wallet: "Seichi Silver:",
   },
   silver: {
     catalog: "silver",
     purchase: "silver",
-    wallet: "Silver:",
   },
 } as const;
 

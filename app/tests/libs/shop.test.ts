@@ -7,6 +7,7 @@ import {
 } from "@/drizzle/constants";
 import {
   canAffordShopPrice,
+  getMaxAffordableQuantity,
   getMaxItemShopPurchaseQuantity,
   getShopDiscounts,
   getShopStackPrice,
@@ -15,6 +16,7 @@ import {
   missingForPrices,
   shopItemDiscountFactor,
   shopItemPrices,
+  shopQuickAmounts,
 } from "@/libs/shop";
 import { shopTypeChips, sortShopItems } from "@/libs/shopCatalog";
 
@@ -114,6 +116,38 @@ describe("getShopStackPrice", () => {
       repsCost: 0,
       seichiSilverCost: 0,
     });
+  });
+});
+
+describe("getMaxAffordableQuantity", () => {
+  const item = { cost: 3, repsCost: 1, seichiSilverCost: 0 };
+  const wallet = { money: 20, reputationPoints: 50, seichiSilver: 0 };
+
+  it("counts with the discounted stack price as the purchase rounds it", () => {
+    // 13 cost 19.5 and 14 cost 21 ryo at half price.
+    expect(getMaxAffordableQuantity(wallet, item, 0.5, 50)).toBe(13);
+  });
+
+  it("stops at the purchase limit and at the scarcest currency", () => {
+    expect(getMaxAffordableQuantity(wallet, item, 0.5, 4)).toBe(4);
+    expect(
+      getMaxAffordableQuantity({ ...wallet, reputationPoints: 2 }, item, 0.5, 50),
+    ).toBe(2);
+    expect(getMaxAffordableQuantity({ ...wallet, money: 0 }, item, 0.5, 50)).toBe(0);
+  });
+});
+
+describe("shopQuickAmounts", () => {
+  it("leaves out amounts the limit does not exceed", () => {
+    expect(shopQuickAmounts(50)).toEqual([10, 25]);
+    expect(shopQuickAmounts(25)).toEqual([10]);
+    expect(shopQuickAmounts(1)).toEqual([]);
+  });
+
+  it("leaves out the amount that Max stands for", () => {
+    expect(shopQuickAmounts(50, 25)).toEqual([10]);
+    expect(shopQuickAmounts(50, 10)).toEqual([25]);
+    expect(shopQuickAmounts(50, 12)).toEqual([10, 25]);
   });
 });
 

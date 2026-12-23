@@ -20,9 +20,17 @@ import { QueryError } from "@/layout/QueryError";
 import { resolveItemSprite } from "@/libs/characterSprites/appearance";
 import { cosmeticSlotsForItem, findFreeEquipSlot } from "@/libs/item";
 import { slotName } from "@/libs/itemsPage";
+import { cn } from "@/libs/shadui";
 
 /** Try on the listed design without a purchase, unlock or change to the saved outfit. */
-export function ShopItemPreview({ item }: { item: PreviewItem }) {
+export function ShopItemPreview({
+  item,
+  className,
+}: {
+  item: PreviewItem;
+  /** The Try on button's size and shape, to match the controls beside it. */
+  className?: string;
+}) {
   if (!cosmeticSlotsForItem(item).length || resolveItemSprite(item).profile === "NONE")
     return null;
 
@@ -33,7 +41,7 @@ export function ShopItemPreview({ item }: { item: PreviewItem }) {
           type="button"
           variant="outline"
           size="sm"
-          className="h-8 shrink-0 gap-1.5 px-2"
+          className={cn("h-8 shrink-0 gap-1.5 px-2", className)}
           aria-label={`Try on ${item.name}`}
         >
           <Eye className="h-3.5 w-3.5" aria-hidden="true" />

@@ -15,7 +15,6 @@ import * as ContentImage from "@/layout/ContentImage";
 import * as Image from "@/layout/Image";
 import * as ItemShopFiltering from "@/layout/ItemShopFiltering";
 import * as ItemWithEffects from "@/layout/ItemWithEffects";
-import * as Modal from "@/layout/Modal";
 import Shop from "@/layout/Shop";
 import { resolveSpriteAppearance } from "@/libs/characterSprites/appearance";
 import * as pagination from "@/libs/pagination";
@@ -33,8 +32,6 @@ import {
 import { stubDialog } from "../setup/dialog";
 import { actualContentBox } from "../setup/preload";
 import { mockUserContextValue } from "../setup/userContext";
-
-const actualModal = Modal.default;
 
 type Purchase = { itemId: string; stack: number; villageId?: string | null };
 type PurchaseResult = { success: boolean; message: string };
@@ -58,6 +55,7 @@ const furniture = {
   slot: "NONE",
   expireFromStoreAt: null,
 };
+let restoreDialog: () => void;
 let tutorialItem: typeof furniture | undefined;
 const tutorialItemQuery = vi.fn(() => ({ data: tutorialItem }));
 const homeInvalidation = vi.fn(async () => undefined);
@@ -129,6 +127,8 @@ beforeEach(() => {
       },
       home: { getUserHome: { invalidate: homeInvalidation } },
     }),
+    bloodline: { getAllNames: { useQuery: () => ({ data: undefined }) } },
+    skillTree: { getAllNames: { useQuery: () => ({ data: undefined }) } },
     kessen: {
       getHub: {
         useQuery: () => ({ data: undefined }),
@@ -138,6 +138,8 @@ beforeEach(() => {
     item: {
       get: { useQuery: tutorialItemQuery },
       getAll: { useInfiniteQuery: catalogQuery },
+      getUserItems: { useQuery: () => ({ data: [] }) },
+      getUserItemsWithVariants: { useQuery: () => ({ data: [] }) },
       getBloodlineRollOdds: { useQuery: () => ({}) },
       getPurchaseAllowance: {
         useQuery: () => ({ data: { remaining: null, limit: null }, refetch: vi.fn() }),
@@ -169,17 +171,11 @@ beforeEach(() => {
   vi.spyOn(ContentImage, "default").mockImplementation(() => null);
   vi.spyOn(Image, "default").mockImplementation(() => null);
   vi.spyOn(ItemWithEffects, "default").mockImplementation(() => null);
-  vi.spyOn(Modal, "default").mockImplementation(
-    ({ children, isOpen, onAccept, proceed_label }) =>
-      isOpen ? (
-        <div role="dialog">
-          {children}
-          <button type="button" onClick={onAccept}>
-            {proceed_label}
-          </button>
-        </div>
-      ) : null,
+  vi.spyOn(UserContext, "useUserDataSelector").mockImplementation(
+    (select) => ({ data: select(user) }) as never,
   );
+  // In place, so the catalog behind the window stays within reach of the queries.
+  restoreDialog = stubDialog();
   vi.spyOn(ItemShopFiltering, "ItemShopFiltering").mockImplementation(() => null);
   vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation((defaultType) => {
     const [itemType, updateItemType] = useState(defaultType);
@@ -207,10 +203,7 @@ afterEach(async () => {
 });
 
 it("tries on a weapon in the free hand without buying or changing the saved outfit", async () => {
-  vi.spyOn(Modal, "default").mockImplementation(actualModal);
-  vi.spyOn(ItemWithEffects, "default").mockImplementation(({ notice }) => (
-    <>{notice}</>
-  ));
+  restoreDialog();
   const renderPreview = vi
     .spyOn(preview, "CharacterPreview")
     .mockImplementation(({ label }) => <span>{label}</span>);
@@ -390,8 +383,6 @@ describe("furniture catalog integration", () => {
   });
 
   it("leads the starter purchase with its consumable summary and keeps details available", async () => {
-    vi.spyOn(Modal, "default").mockImplementation(actualModal);
-    stubDialog();
     tutorialItem = {
       ...furniture,
       id: TUTORIAL_ITEM_ID,
@@ -408,9 +399,6 @@ describe("furniture catalog integration", () => {
       currentStep: { id: "tools-buy-shuriken", page: "/itemshop" },
       completeTutorialAction,
     } as never);
-    vi.spyOn(ItemWithEffects, "default").mockImplementation(() => (
-      <p>Complete item effects</p>
-    ));
     const view = renderShop(<Shop userData={user} defaultType="WEAPON" />);
     fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
     expect(view.getByText("100 ryo each")).toBeTruthy();
@@ -425,8 +413,8 @@ describe("furniture catalog integration", () => {
     expect(view.getByRole("dialog")).toBeTruthy();
     const details = summary.closest("details");
     expect(details?.open).toBe(false);
-    expect(details?.textContent).toContain("Complete item effects");
-    expect(view.getByText("How many to buy: 3")).toBeTruthy();
+    expect(details?.textContent).toContain("Used up on use");
+    expect((view.getByRole("spinbutton") as HTMLInputElement).value).toBe("3");
     await act(async () =>
       fireEvent.click(view.getByRole("button", { name: "Buy for 300 ryo" })),
     );

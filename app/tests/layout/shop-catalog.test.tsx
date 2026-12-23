@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 import * as client from "@/app/_trpc/client";
-import * as sheet from "@/components/ui/sheet";
+import * as dialog from "@/components/ui/dialog";
 import { EXPRESS_TRIALS_SHURIKEN, TUTORIAL_ITEM_ID } from "@/drizzle/constants";
 import * as tutorial from "@/hooks/tutorial";
 import * as mediaQuery from "@/hooks/useMediaQuery";
@@ -12,7 +12,6 @@ import * as ContentImage from "@/layout/ContentImage";
 import * as Image from "@/layout/Image";
 import * as ItemShopFiltering from "@/layout/ItemShopFiltering";
 import * as ItemWithEffects from "@/layout/ItemWithEffects";
-import * as Modal from "@/layout/Modal";
 import Shop from "@/layout/Shop";
 import { MobileShop } from "@/layout/shop/MobileShop";
 import { getSpotlightPanel } from "@/layout/tutorial/Spotlight";
@@ -21,6 +20,7 @@ import * as shop from "@/libs/shop";
 import * as toast from "@/libs/toast";
 import type { UserWithRelations } from "@/server/api/routers/profile";
 import * as routing from "@/utils/routing";
+import * as UserContext from "@/utils/UserContext";
 import { installBrowserGlobals, restoreBrowserGlobals } from "../setup/browserGlobals";
 import { mockUserContextValue } from "../setup/userContext";
 
@@ -34,6 +34,7 @@ type Purchase = { itemId: string; stack: number; villageId?: string | null };
 type PurchaseResult = { success: boolean; message: string };
 type PurchaseOptions = {
   onSuccess: (result: PurchaseResult, input: Purchase, revision: unknown) => void;
+  onMutate?: () => unknown;
   onSettled?: () => void;
 };
 
@@ -52,6 +53,17 @@ const item = (overrides: Record<string, unknown>) => ({
   stackSize: 1,
   expireFromStoreAt: null,
   description: "",
+  target: "OPPONENT",
+  method: "SINGLE",
+  battleUsageType: "BOTH",
+  range: 1,
+  cooldown: 0,
+  chakraCost: 0,
+  staminaCost: 0,
+  healthCost: 0,
+  actionCostPerc: 60,
+  requiredLevel: 1,
+  maxDurability: 0,
   ...overrides,
 });
 const catalog = [
@@ -93,9 +105,19 @@ const catalogQuery = vi.fn((_input: Record<string, unknown>, _options?: unknown)
   isFetchNextPageError,
   fetchNextPage,
 }));
+let carried: unknown[] = [];
+const inventoryQuery = vi.fn((_input: unknown, options: { enabled: boolean }) => ({
+  data: options.enabled ? carried : undefined,
+}));
+let owned: unknown[] | undefined;
+const ownedQuery = vi.fn((_input: unknown, options: { enabled: boolean }) => ({
+  data: options.enabled ? owned : undefined,
+}));
+let rollOdds: Record<string, unknown> = {};
+const patchAllowances = vi.fn();
 const completeTutorialAction = vi.fn(async () => {});
 const purchase = vi.fn((input: Purchase) => {
-  purchaseOptions.onSuccess(purchaseResult, input, undefined);
+  purchaseOptions.onSuccess(purchaseResult, input, purchaseOptions.onMutate?.());
   purchaseOptions.onSettled?.();
 });
 
@@ -124,6 +146,12 @@ const names = (view: ReturnType<typeof render>) =>
   within(view.getByRole("list", { name: "Shop items" }))
     .queryAllByRole("button")
     .map((button) => button.getAttribute("data-item-name"));
+const buyWindow = (view: ReturnType<typeof render>, name: string) =>
+  view.getByRole("dialog", { name });
+const buyButton = (view: ReturnType<typeof render>) =>
+  view.baseElement.querySelector(
+    "#tutorial-itemshop-confirmPurchase-proceed",
+  ) as HTMLButtonElement;
 const chip = (view: ReturnType<typeof render>, name: RegExp) =>
   view.getByRole("button", { name });
 
@@ -137,17 +165,23 @@ beforeEach(() => {
   isFetchNextPageError = false;
   tutorialStep = null;
   pageItems = catalog;
+  carried = [];
+  owned = undefined;
+  rollOdds = {};
   localStorage.clear();
   Object.assign(vi.spyOn(client, "api" as never), {
     useUtils: () => ({
       item: {
         getUserItems: { invalidate: vi.fn() },
         getPurchaseAllowance: { invalidate: vi.fn() },
+        getPurchaseAllowances: { setData: patchAllowances },
       },
+      kessen: { getHub: { invalidate: vi.fn() } },
       home: { getUserHome: { invalidate: vi.fn() } },
     }),
     // The filter popover's option lists.
     bloodline: { getAllNames: noOptions },
+    skillTree: { getAllNames: noOptions },
     misc: { getAllGameAssetNames: noOptions },
     village: { getAllNames: noOptions },
     data: { getReferralSources: noOptions, getVisitorUtmSources: noOptions },
@@ -174,7 +208,9 @@ beforeEach(() => {
         }),
       },
       getAll: { useInfiniteQuery: catalogQuery },
-      getBloodlineRollOdds: { useQuery: () => ({}) },
+      getUserItems: { useQuery: ownedQuery },
+      getUserItemsWithVariants: { useQuery: inventoryQuery },
+      getBloodlineRollOdds: { useQuery: () => rollOdds },
       getPurchaseAllowance: {
         useQuery: () => ({
           data: {
@@ -199,6 +235,9 @@ beforeEach(() => {
     prepareUserUpdate: vi.fn(),
     updateUser: vi.fn(),
   } as never);
+  vi.spyOn(UserContext, "useUserDataSelector").mockImplementation(
+    (select) => ({ data: select({} as never) }) as never,
+  );
   vi.spyOn(routing, "useAwake").mockReturnValue(true);
   vi.spyOn(routing, "usePublicPathname").mockReturnValue("/itemshop");
   vi.spyOn(tutorial, "useTutorialStep").mockImplementation(
@@ -211,44 +250,10 @@ beforeEach(() => {
   vi.spyOn(ContentImage, "default").mockImplementation(() => null);
   vi.spyOn(Image, "default").mockImplementation(() => null);
   vi.spyOn(ItemWithEffects, "default").mockImplementation(() => null);
-  vi.spyOn(Modal, "default").mockImplementation(
-    ({
-      children,
-      isOpen,
-      setIsOpen,
-      onClose,
-      onAccept,
-      proceedDisabled,
-      proceed_label,
-      id,
-    }) =>
-      isOpen ? (
-        <div role="dialog">
-          {children}
-          <button
-            type="button"
-            onClick={() => {
-              onClose?.();
-              setIsOpen(false);
-            }}
-          >
-            Close
-          </button>
-          <button
-            type="button"
-            id={id ? `${id}-proceed` : undefined}
-            disabled={proceedDisabled}
-            onClick={(event) => onAccept?.(event as never)}
-          >
-            {proceed_label}
-          </button>
-        </div>
-      ) : null,
-  );
   vi.spyOn(ItemShopFiltering, "ItemShopFiltering").mockImplementation(() => null);
-  vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation(() => {
+  vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation((itemType) => {
     const [name, setName] = useState("");
-    return { name, setName } as never;
+    return { itemType, name, setName } as never;
   });
   vi.spyOn(ItemShopFiltering, "getShopFilter").mockImplementation((state) => ({
     name: state.name,
@@ -279,29 +284,10 @@ describe("shop catalog", () => {
     remaining = 0;
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    const buy = view.getByRole("button", {
-      name: "Limit reached",
-    }) as HTMLButtonElement;
-    expect(buy.disabled).toBe(true);
+    expect(buyButton(view).textContent).toBe("Limit reached");
+    expect(buyButton(view).disabled).toBe(true);
     // The player chose no quantity, so none is reported as wrong.
-    expect(within(view.getByRole("region", { name: "Bow" })).queryByRole("alert")).toBe(
-      null,
-    );
-  });
-
-  it("says why a reviewed purchase stops when the allowance runs out", () => {
-    remaining = 1;
-    const view = renderShop();
-    fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    remaining = 0;
-    view.rerender(<MobileShop userData={user} defaultType="WEAPON" />);
-    const dialog = view.getByRole("dialog", { name: "" });
-    expect(within(dialog).getByRole("alert").textContent).toBe(
-      "You have reached the purchase limit.",
-    );
+    expect(within(buyWindow(view, "Bow")).queryByRole("alert")).toBe(null);
   });
 
   it("leaves the header to the shop's own controls and filters from the toolbar", () => {
@@ -329,7 +315,7 @@ describe("shop catalog", () => {
     expect(filter.getAttribute("data-icon-only")).toBe("true");
   });
 
-  it("gives touch players full-size controls in the toolbar and the item sheet", () => {
+  it("gives touch players full-size controls in the toolbar and the buy window", () => {
     vi.spyOn(ItemShopFiltering, "useShopFiltering").mockImplementation(
       useRealShopFiltering,
     );
@@ -350,15 +336,19 @@ describe("shop catalog", () => {
 
     fireEvent.click(chip(view, /^All 4$/));
     fireEvent.click(view.getByRole("button", { name: /Pill/ }));
-    const inspector = within(view.getByRole("region", { name: "Pill" }));
+    const inspector = within(buyWindow(view, "Pill"));
     for (const control of [
-      inspector.getByRole("button", { name: "Close item" }),
       inspector.getByRole("button", { name: "One less" }),
       inspector.getByRole("spinbutton"),
       inspector.getByRole("button", { name: "One more" }),
-      inspector.getByRole("button", { name: /^Buy for/ }),
+      inspector.getByRole("button", { name: "10" }),
+      inspector.getByRole("button", { name: /^Max/ }),
     ])
       expect(control.className).toContain("pointer-coarse:h-[44px]");
+    expect(inspector.getByRole("button", { name: "Close item" }).className).toContain(
+      "h-[44px]",
+    );
+    expect(buyButton(view).className).toContain("min-h-[44px]");
   });
 
   it("says when a limited-time item leaves the shop", () => {
@@ -368,26 +358,27 @@ describe("shop catalog", () => {
     ];
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Fan/ }));
-    expect(view.getByRole("region", { name: "Fan" }).textContent).toContain(
+    expect(buyWindow(view, "Fan").textContent).toContain(
       "Leaves the shop on 2999-12-31 (UTC)",
     );
     fireEvent.click(view.getByRole("button", { name: "Close item" }));
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    expect(view.getByRole("region", { name: "Bow" }).textContent).not.toContain(
-      "Leaves the shop",
-    );
+    expect(buyWindow(view, "Bow").textContent).not.toContain("Leaves the shop");
   });
 
-  it("links an item's details to its statistics and editor", () => {
+  it("links an item's details to its statistics, and staff to its editor", () => {
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    const details = (
-      ItemWithEffects.default as unknown as {
-        mock: { calls: [{ showStatistic?: string; showEdit?: string }][] };
-      }
-    ).mock.calls.at(-1)?.[0];
-    expect(details?.showStatistic).toBe("item");
-    expect(details?.showEdit).toBe("item");
+    expect(view.getByRole("link", { name: "Statistics" }).getAttribute("href")).toBe(
+      "/manual/item/statistics/bow",
+    );
+    expect(view.queryByRole("link", { name: /Edit|Suggest/ })).toBeNull();
+    view.rerender(
+      <MobileShop userData={{ ...user, role: "CONTENT" }} defaultType="WEAPON" />,
+    );
+    expect(view.getByRole("link", { name: "Edit item" }).getAttribute("href")).toBe(
+      "/manual/item/edit/bow",
+    );
   });
 
   it("counts every item and each type in stock, and opens on the shop's own type", () => {
@@ -425,53 +416,95 @@ describe("shop catalog", () => {
   it("says what is missing and does not offer to buy it", () => {
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Axe/ }));
-    const buy = view.baseElement.querySelector<HTMLButtonElement>(
-      "#tutorial-itemshop-buy",
-    );
-    expect(buy?.textContent).toBe("Need 8,000 ryo more");
-    expect(buy?.disabled).toBe(true);
+    expect(buyButton(view).textContent).toBe("Need 8,000 ryo more");
+    expect(buyButton(view).disabled).toBe(true);
   });
 
-  it("asks for confirmation, then buys and closes the item", async () => {
+  it("buys with one press and closes the window", async () => {
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    const dialog = view.getByRole("dialog", { name: "" });
-    expect(dialog.textContent).toContain("You will have 700 ryo left");
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole("button", { name: "Buy for 300 ryo" })),
-    );
+    expect(buyWindow(view, "Bow").textContent).toContain("You have 1,000 ryo");
+    expect(buyButton(view).textContent).toBe("Buy for 300 ryo");
+    await act(async () => fireEvent.click(buyButton(view)));
     expect(purchase).toHaveBeenCalledWith({
       itemId: "bow",
       stack: 1,
       villageId: "village",
     });
-    expect(view.queryByRole("region", { name: "Bow" })).toBeNull();
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(toast.showMutationToast).toHaveBeenCalledWith(purchaseResult);
   });
 
-  it("keeps the dialog open with the server's message when a purchase is refused", async () => {
-    purchaseResult = { success: false, message: "Inventory is full" };
+  it("buys on Enter straight after opening, but not from a held key", () => {
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
+    const opened = buyWindow(view, "Bow");
+    expect(document.activeElement).toBe(opened);
+    fireEvent.keyDown(opened, { key: "Enter", repeat: true });
+    fireEvent.keyDown(view.getByRole("button", { name: "Close item" }), {
+      key: "Enter",
+    });
+    expect(purchase).not.toHaveBeenCalled();
+    fireEvent.keyDown(opened, { key: "Enter" });
+    expect(purchase).toHaveBeenCalledTimes(1);
+  });
+
+  it("only finishes the typed quantity on Enter, so the price is seen before buying", () => {
+    const view = renderShop({ defaultType: "CONSUMABLE" });
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    const field = view.getByRole("spinbutton", { name: "How many to buy" });
+    // A field in a form would submit it on Enter and on the keyboard's action key.
+    expect(field.closest("form")).toBeNull();
+    expect(field.getAttribute("enterkeyhint")).toBe("done");
+    field.focus();
+    fireEvent.input(field, { target: { value: "25" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(document.activeElement).not.toBe(field);
+    expect(purchase).not.toHaveBeenCalled();
+    expect(buyButton(view).textContent).toBe("Buy for 500 ryo");
+  });
+
+  it("says how many of a stackable item the player owns", () => {
+    const stack = { itemId: "pill", quantity: 7, craftingFinishedAt: null };
+    owned = [stack, { ...stack, quantity: 5 }, { ...stack, itemId: "bow" }];
+    const view = renderShop({ defaultType: "CONSUMABLE" });
+    expect(ownedQuery).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    expect(buyWindow(view, "Pill").textContent).toContain("You own 12");
+    fireEvent.click(view.getByRole("button", { name: "Close item" }));
+    fireEvent.click(chip(view, /^All 4$/));
+    fireEvent.click(view.getByRole("button", { name: /Bow/ }));
+    expect(buyWindow(view, "Bow").textContent).not.toContain("You own");
+  });
+
+  it("reads the inventory once for a stackable weapon's owned amount and comparison", () => {
+    pageItems = [item({ id: "kunai", name: "Kunai", canStack: true, stackSize: 50 })];
+    carried = [
+      { itemId: "kunai", quantity: 7, craftingFinishedAt: null, equipped: "NONE" },
+    ];
+    const view = renderShop();
+    fireEvent.click(view.getByRole("button", { name: /Kunai/ }));
+    expect(buyWindow(view, "Kunai").textContent).toContain("You own 7");
+    expect(ownedQuery.mock.calls.some(([, { enabled }]) => enabled)).toBe(false);
+  });
+
+  it("keeps the window open with the server's message when a purchase is refused", async () => {
+    purchaseResult = { success: false, message: "Inventory is full" };
+    const view = renderShop({ defaultType: "CONSUMABLE" });
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    await act(async () => fireEvent.click(buyButton(view)));
+    expect(within(buyWindow(view, "Pill")).getByRole("alert").textContent).toBe(
+      "Inventory is full",
     );
-    await act(async () =>
-      fireEvent.click(
-        within(view.getByRole("dialog", { name: "" })).getByRole("button", {
-          name: "Buy for 300 ryo",
-        }),
-      ),
-    );
-    expect(
-      within(view.getByRole("dialog", { name: "" })).getByRole("alert").textContent,
-    ).toBe("Inventory is full");
     // The message stays beside the controls, so no toast repeats it.
     expect(toast.showMutationToast).toHaveBeenCalledWith(purchaseResult, {
+      hideSuccess: true,
       hideError: true,
     });
+    // Another quantity is another purchase, which the message says nothing about.
+    fireEvent.click(view.getByRole("button", { name: "One more" }));
+    expect(view.queryByText("Inventory is full")).toBeNull();
+    expect(purchase).toHaveBeenCalledTimes(1);
   });
 
   it("buys several of a stackable item at once", async () => {
@@ -479,16 +512,9 @@ describe("shop catalog", () => {
     fireEvent.click(view.getByRole("button", { name: /Pill/ }));
     fireEvent.click(view.getByRole("button", { name: "One more" }));
     fireEvent.click(view.getByRole("button", { name: "One more" }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    await act(async () =>
-      fireEvent.click(
-        within(view.getByRole("dialog", { name: "" })).getByRole("button", {
-          name: "Buy for 60 ryo",
-        }),
-      ),
-    );
+    expect(buyWindow(view, "Pill").textContent).toContain("20 ryo each");
+    expect(buyButton(view).textContent).toBe("Buy for 60 ryo");
+    await act(async () => fireEvent.click(buyButton(view)));
     expect(purchase).toHaveBeenCalledWith({
       itemId: "pill",
       stack: 3,
@@ -496,54 +522,160 @@ describe("shop catalog", () => {
     });
   });
 
-  it("keeps the reviewed quantity and blocks buying when the allowance drops", () => {
+  it("offers 10, 25 and the most the player can pay for", () => {
+    const view = renderShop({
+      defaultType: "CONSUMABLE",
+      userData: { ...user, money: 750 },
+    });
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    fireEvent.click(view.getByRole("button", { name: "25" }));
+    expect(view.getByRole("button", { name: "25" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(buyButton(view).textContent).toBe("Buy for 500 ryo");
+    // 750 ryo pay for 37 of them at 20 ryo each.
+    fireEvent.click(view.getByRole("button", { name: "Max, 37" }));
+    expect(buyButton(view).textContent).toBe("Buy for 740 ryo");
+  });
+
+  it("marks one button when the most the player can pay for is a quick amount", () => {
+    const view = renderShop({
+      defaultType: "CONSUMABLE",
+      userData: { ...user, money: 500 },
+    });
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    fireEvent.click(view.getByRole("button", { name: "Max, 25" }));
+    expect(view.getAllByRole("button", { pressed: true, name: /25/ })).toHaveLength(1);
+  });
+
+  it("keeps quick amounts within the purchase limit", () => {
+    remaining = 12;
+    const view = renderShop({ defaultType: "CONSUMABLE" });
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    expect(view.getByRole("button", { name: "10" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "25" })).toBeNull();
+    expect(view.getByRole("button", { name: "Max, 12" })).toBeTruthy();
+  });
+
+  it("points to the bank, or to missions, when the player is short of ryo", () => {
+    const rich = { ...user, bank: 50_000 };
+    const view = renderShop({ userData: rich });
+    fireEvent.click(view.getByRole("button", { name: /Axe/ }));
+    expect(buyWindow(view, "Axe").textContent).toContain("50,000 ryo in your bank.");
+    expect(view.getByRole("link", { name: "Open the bank" }).getAttribute("href")).toBe(
+      "/bank",
+    );
+    view.rerender(<MobileShop userData={user} defaultType="WEAPON" />);
+    expect(view.getByRole("link", { name: "Open the Mission Hall" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Close item" }));
+    fireEvent.click(view.getByRole("button", { name: /Bow/ }));
+    expect(view.queryByRole("link", { name: /^Open the/ })).toBeNull();
+  });
+
+  it("points to the store when the player is short of reputation", () => {
+    pageItems = [item({ id: "ring", name: "Ring", repsCost: 5 })];
+    const view = renderShop();
+    fireEvent.click(view.getByRole("button", { name: /Ring/ }));
+    expect(buyButton(view).textContent).toBe("Need 5 reputation points more");
+    expect(
+      view.getByRole("link", { name: "Get reputation points" }).getAttribute("href"),
+    ).toBe("/points");
+  });
+
+  it("compares gear with the gear worn in its place, and only once it is opened", () => {
+    const power = (amount: number) => [
+      { type: "damage", power: amount, calculation: "formula" },
+    ];
+    pageItems = [item({ id: "coat", name: "Coat", itemType: "ARMOR", slot: "CHEST" })];
+    pageItems[0]!.effects = power(20) as never;
+    carried = [
+      {
+        id: "worn",
+        equipped: "CHEST",
+        level: 1,
+        experience: 0,
+        durability: 0,
+        imbuements: [],
+        item: { ...item({ id: "vest", name: "Old Vest" }), effects: power(10) },
+      },
+    ];
+    const view = renderShop({ defaultType: "ARMOR" });
+    expect(inventoryQuery).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: /Coat/ }));
+    const comparison = view.getByRole("region", { name: "Compared with Old Vest" });
+    const [, damage] = within(comparison).getAllByRole("row");
+    expect(damage?.textContent).toBe("Damage2010");
+  });
+
+  it("holds a bloodline roll back until its odds are shown", () => {
+    pageItems = [
+      item({
+        id: "scroll",
+        name: "Scroll",
+        itemType: "CONSUMABLE",
+        cost: 100,
+        effects: [{ type: "rollbloodline", rank: "A", power: 5 }],
+      }),
+    ];
+    rollOdds = { isError: true, refetch: vi.fn() };
+    const view = renderShop({ defaultType: "CONSUMABLE" });
+    fireEvent.click(view.getByRole("button", { name: /Scroll/ }));
+    expect(buyWindow(view, "Scroll").textContent).toContain("Could not load the odds.");
+    expect(buyButton(view).disabled).toBe(true);
+    rollOdds = {
+      data: [
+        {
+          rank: "A",
+          successChance: 5,
+          outcomes: [{ id: "lava", name: "Lava", chance: 5 }],
+        },
+      ],
+    };
+    view.rerender(<MobileShop userData={user} defaultType="CONSUMABLE" />);
+    expect(buyWindow(view, "Scroll").textContent).toContain("No new bloodline: 95%");
+    expect(buyButton(view).disabled).toBe(false);
+  });
+
+  it("keeps the chosen quantity and blocks buying when the allowance drops", () => {
     remaining = 3;
     const view = renderShop({ defaultType: "CONSUMABLE" });
     fireEvent.click(view.getByRole("button", { name: /Pill/ }));
     fireEvent.click(view.getByRole("button", { name: "One more" }));
     fireEvent.click(view.getByRole("button", { name: "One more" }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
 
     remaining = 1;
     view.rerender(<MobileShop userData={user} defaultType="CONSUMABLE" />);
-    const dialog = view.getByRole("dialog", { name: "" });
-    expect(dialog.textContent).toContain("3× Pill");
-    expect(within(dialog).getByRole("alert").textContent).toBe(
-      "Quantity exceeds the current limit of 1.",
-    );
-    const confirm = within(dialog).getByRole("button", {
-      name: "Buy for 60 ryo",
-    }) as HTMLButtonElement;
-    expect(confirm.disabled).toBe(true);
-    fireEvent.click(confirm);
-    expect(purchase).not.toHaveBeenCalled();
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    const inspector = view.getByRole("region", { name: "Pill" });
-    expect(within(inspector).getByRole("alert").textContent).toBe(
+    expect(within(buyWindow(view, "Pill")).getByRole("alert").textContent).toBe(
       "Quantity exceeds the current limit of 1.",
     );
     expect(
       (view.getByRole("spinbutton", { name: "How many to buy" }) as HTMLInputElement)
         .value,
     ).toBe("3");
+    expect(buyButton(view).disabled).toBe(true);
+    fireEvent.click(buyButton(view));
+    expect(purchase).not.toHaveBeenCalled();
+
     fireEvent.click(view.getByRole("button", { name: "One less" }));
     fireEvent.click(view.getByRole("button", { name: "One less" }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    fireEvent.click(
-      within(view.getByRole("dialog", { name: "" })).getByRole("button", {
-        name: "Buy for 20 ryo",
-      }),
-    );
+    fireEvent.click(buyButton(view));
     expect(purchase).toHaveBeenCalledWith({
       itemId: "pill",
       stack: 1,
       villageId: "village",
     });
+  });
+
+  it("says which numbers fit when the typed one does not", () => {
+    const view = renderShop({ defaultType: "CONSUMABLE" });
+    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
+    fireEvent.input(view.getByRole("spinbutton", { name: "How many to buy" }), {
+      target: { value: "51" },
+    });
+    expect(buyWindow(view, "Pill").textContent).toContain(
+      "Enter a whole number from 1 to 50.",
+    );
+    expect(buyButton(view).disabled).toBe(true);
   });
 
   it("keeps a blank quantity repairable when the allowance drops to one", () => {
@@ -559,9 +691,7 @@ describe("shop catalog", () => {
     const quantity = view.getByRole("spinbutton", {
       name: "How many to buy",
     }) as HTMLInputElement;
-    const buy = view.baseElement.querySelector(
-      "#tutorial-itemshop-buy",
-    ) as HTMLButtonElement;
+    const buy = buyButton(view);
     expect(quantity.value).toBe("");
     expect(buy.disabled).toBe(true);
     expect(
@@ -570,32 +700,7 @@ describe("shop catalog", () => {
     fireEvent.input(quantity, { target: { value: "1" } });
     expect(quantity.value).toBe("1");
     expect(buy.disabled).toBe(false);
-    fireEvent.click(buy);
-    expect(view.getByRole("dialog", { name: "" }).textContent).toContain(
-      "Buy Pill for 20 ryo?",
-    );
-  });
-
-  it("clears a refused purchase when closing before reviewing a new quantity", () => {
-    purchaseResult = { success: false, message: "Inventory is full" };
-    const view = renderShop({ defaultType: "CONSUMABLE" });
-    fireEvent.click(view.getByRole("button", { name: /Pill/ }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    const dialog = view.getByRole("dialog", { name: "" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Buy for 20 ryo" }));
-    expect(within(dialog).getByRole("alert").textContent).toBe("Inventory is full");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(view.queryByText("Inventory is full")).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: "One more" }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    const reopened = view.getByRole("dialog", { name: "" });
-    expect(reopened.textContent).toContain("2× Pill");
-    expect(within(reopened).queryByRole("alert")).toBeNull();
-    expect(purchase).toHaveBeenCalledTimes(1);
+    expect(buy.textContent).toBe("Buy for 20 ryo");
   });
 
   it("loads the rest of the catalog so the chips cover every item", () => {
@@ -616,17 +721,42 @@ describe("shop catalog", () => {
   it("shows the picked item's full details straight away", () => {
     const view = renderShop({ defaultType: "CONSUMABLE" });
     fireEvent.click(view.getByRole("button", { name: /Pill/ }));
-    const inspector = view.getByRole("region", { name: "Pill" });
-    expect(within(inspector).getByRole("region", { name: "Details" })).toBeDefined();
-    expect(within(inspector).queryByText("All details")).toBeNull();
-    expect(within(inspector).getByText("Restores a little chakra.")).toBeDefined();
-    // The header already shows the description, so the details start with the stats.
-    const details = (
-      ItemWithEffects.default as unknown as {
-        mock: { calls: [{ item: { description: string } }][] };
-      }
-    ).mock.calls.at(-1)?.[0];
-    expect(details?.item.description).toBe("");
+    const opened = within(buyWindow(view, "Pill"));
+    expect(opened.getByText("Common consumable")).toBeTruthy();
+    expect(opened.getByRole("region", { name: "Details" }).textContent).toContain(
+      "Stack size",
+    );
+    expect(opened.getByText("Restores a little chakra.")).toBeTruthy();
+    expect(ItemWithEffects.default).not.toHaveBeenCalled();
+  });
+
+  it("gives the price once, without repeating it among the details", () => {
+    pageItems = [
+      item({
+        id: "bow",
+        name: "Bow",
+        cost: 300,
+        inShop: true,
+        purchaseLimit: 5,
+        purchaseLimitPeriod: "WEEKLY",
+      }),
+    ];
+    const view = renderShop();
+    fireEvent.click(view.getByRole("button", { name: /Bow/ }));
+    const opened = buyWindow(view, "Bow");
+    expect(opened.textContent).toContain("300");
+    expect(opened.textContent).not.toMatch(/Shop price|Purchase limit/);
+  });
+
+  it("keeps the sections of goods that never enter a battle", () => {
+    pageItems = [item({ id: "sofa", name: "Sofa", itemType: "FURNITURE", cost: 10 })];
+    const view = renderShop({ defaultType: "FURNITURE" });
+    fireEvent.click(view.getByRole("button", { name: /Sofa/ }));
+    expect(buyWindow(view, "Sofa").textContent).toContain(
+      "Furniture is delivered to your home storage.",
+    );
+    expect(ItemWithEffects.default).toHaveBeenCalled();
+    expect(view.queryByRole("region", { name: "Details" })).toBeNull();
   });
 
   it("keeps every paragraph of a long description readable in the inspector", () => {
@@ -640,23 +770,21 @@ describe("shop catalog", () => {
     ];
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Manual/ }));
-    const description = view
-      .getByRole("region", { name: "Manual" })
-      .querySelector("[data-reading-text]");
+    const description = buyWindow(view, "Manual").querySelector("[data-reading-text]");
     expect(description?.querySelectorAll("p")).toHaveLength(4);
     expect(description?.className).not.toContain("line-clamp");
   });
 
-  it("restores focus to the last selected card when the sheet finishes closing", () => {
-    let closeAutoFocus: Parameters<typeof sheet.SheetContent>[0]["onCloseAutoFocus"];
-    // Exercise the shop's opener and close handler independently of the sheet's focus scope.
-    vi.spyOn(sheet, "SheetContent").mockImplementation(
+  it("restores focus to the last selected card when the window finishes closing", () => {
+    let closeAutoFocus: Parameters<typeof dialog.DialogContent>[0]["onCloseAutoFocus"];
+    // Exercise the shop's opener and close handler independently of the dialog's focus scope.
+    vi.spyOn(dialog, "DialogContent").mockImplementation(
       Object.assign(
-        (props: Parameters<typeof sheet.SheetContent>[0]) => {
+        (props: Parameters<typeof dialog.DialogContent>[0]) => {
           closeAutoFocus = props.onCloseAutoFocus;
           return <div>{props.children}</div>;
         },
-        { displayName: sheet.SheetContent.displayName },
+        { displayName: dialog.DialogContent.displayName },
       ),
     );
     const view = renderShop();
@@ -679,12 +807,9 @@ describe("shop catalog", () => {
     }) as HTMLInputElement;
     fireEvent.input(quantity, { target: { value: "" } });
     expect(quantity.value).toBe("");
-    const inspector = view.getByRole("region", { name: "Pill" });
+    const inspector = buyWindow(view, "Pill");
     expect(inspector.textContent).not.toContain("NaN");
-    expect(
-      (view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(buyButton(view).disabled).toBe(true);
     fireEvent.click(view.getByRole("button", { name: "One more" }));
     expect(quantity.value).toBe("2");
     expect(inspector.textContent).toContain("Buy for 40 ryo");
@@ -698,16 +823,7 @@ describe("shop catalog", () => {
       view.baseElement.querySelector("#tutorial-itemshop-item")?.textContent,
     ).toContain("Shuriken");
     fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    await act(async () =>
-      fireEvent.click(
-        view.baseElement.querySelector(
-          "#tutorial-itemshop-confirmPurchase-proceed",
-        ) as HTMLElement,
-      ),
-    );
+    await act(async () => fireEvent.click(buyButton(view)));
     expect(completeTutorialAction).toHaveBeenCalledWith("buyItem");
   });
 
@@ -723,8 +839,9 @@ describe("shop catalog", () => {
     ).toBe(onBack);
     expect(view.baseElement.querySelector("#tutorial-itemshop")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
-    const inspector = view.getByRole("region", { name: "Shuriken" });
+    const inspector = buyWindow(view, "Shuriken");
     expect(within(inspector).getByText("45 ryo each")).toBeTruthy();
+    expect(within(inspector).queryByRole("button", { name: /^Max/ })).toBeNull();
     expect(within(inspector).getByText("Range: 4 tiles.")).toBeTruthy();
     expect(
       within(inspector).getByText("One is used up each time you throw it."),
@@ -732,16 +849,7 @@ describe("shop catalog", () => {
     expect(
       within(inspector).getByText("Advanced item details").closest("details")?.open,
     ).toBe(false);
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    await act(async () =>
-      fireEvent.click(
-        view.baseElement.querySelector(
-          "#tutorial-itemshop-confirmPurchase-proceed",
-        ) as HTMLElement,
-      ),
-    );
+    await act(async () => fireEvent.click(buyButton(view)));
     expect(purchase).toHaveBeenCalledWith({
       itemId: TUTORIAL_ITEM_ID,
       stack: EXPRESS_TRIALS_SHURIKEN,
@@ -754,15 +862,15 @@ describe("shop catalog", () => {
     tutorialStep = { id: "tools-buy-shuriken", page: "/itemshop" };
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Shuriken/ }));
-    const buy = view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement;
-    const inspector = view.getByRole("region", { name: "Shuriken" });
+    const buy = buyButton(view);
+    const inspector = buyWindow(view, "Shuriken");
     const place = (element: Element, height: number) => {
       element.getBoundingClientRect = () =>
         new DOMRect(16, 100, window.innerWidth - 32, height);
     };
     const purchaseArea = buy.closest("[data-spotlight-panel]") as HTMLElement;
     expect(within(purchaseArea).getByText("45 ryo each")).toBeTruthy();
-    expect(within(purchaseArea).getByText(/^You have .* ryo\.$/)).toBeTruthy();
+    expect(within(purchaseArea).getByText(/^You have .* ryo$/)).toBeTruthy();
     expect(within(purchaseArea).getByLabelText("How many to buy")).toBeTruthy();
     place(purchaseArea, window.innerHeight * 0.4);
     // The whole item is lit while it leaves enough of the screen dimmed.
@@ -791,27 +899,23 @@ describe("shop catalog", () => {
     ]);
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    const inspector = view.getByRole("region", { name: "Bow" });
-    expect(inspector.textContent).toContain("Ryo discount −95%");
+    const inspector = buyWindow(view, "Bow");
+    expect(inspector.textContent).toContain(
+      "95% off 300 ryo: village structures 60%, ANBU membership 50%",
+    );
     expect(inspector.textContent).toContain("Buy for 15 ryo");
   });
 
-  it("sends one purchase however often the confirmation is pressed", () => {
-    purchase.mockImplementation(() => {});
+  it("sends one purchase however often Buy is pressed", () => {
+    purchase.mockImplementationOnce(() => {});
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    fireEvent.click(
-      view.baseElement.querySelector("#tutorial-itemshop-buy") as HTMLElement,
-    );
-    const confirm = within(view.getByRole("dialog", { name: "" })).getByRole("button", {
-      name: "Buy for 300 ryo",
-    });
-    fireEvent.click(confirm);
-    fireEvent.click(confirm);
+    fireEvent.click(buyButton(view));
+    fireEvent.click(buyButton(view));
     expect(purchase).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the mobile purchase sheet accessible when the player wakes up", () => {
+  it("keeps the buy window accessible when the player wakes up", () => {
     const awake = vi.spyOn(routing, "useAwake").mockReturnValue(false);
     const view = renderShop();
     awake.mockReturnValue(true);
@@ -849,6 +953,41 @@ describe("shop catalog", () => {
     );
   });
 
+  it("buys at the Card Master stall in the stall's own window", async () => {
+    remaining = 1;
+    pageItems = [
+      item({
+        id: "kessen-pack-paper",
+        name: "Paper Bundle",
+        itemType: "CONSUMABLE",
+        cost: 250,
+        canStack: true,
+        stackSize: 50,
+        purchaseLimit: 1,
+        purchaseLimitPeriod: "DAILY",
+      }),
+    ];
+    vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
+    const view = renderResponsiveShop({
+      cardStall: true,
+      defaultType: "CONSUMABLE",
+      restrictTypes: ["CONSUMABLE", "CARD"],
+    });
+    fireEvent.click(view.getByRole("button", { name: /Paper Bundle/ }));
+    const stall = within(buyWindow(view, "Buy Paper Bundle"));
+    expect(stall.getByText("How bundles work")).toBeTruthy();
+    expect(stall.getByText("1 of 1 left today")).toBeTruthy();
+    expect(stall.queryByRole("button", { name: /^Max/ })).toBeNull();
+    await act(async () => fireEvent.click(buyButton(view)));
+    expect(purchase).toHaveBeenCalledWith({
+      itemId: "kessen-pack-paper",
+      stack: 1,
+      villageId: "village",
+    });
+    expect(view.queryByRole("dialog")).toBeNull();
+    expect(patchAllowances).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves Kessen cards and packs to the Card Master stall", () => {
     renderShop();
     expect(catalogQuery).toHaveBeenLastCalledWith(
@@ -858,13 +997,13 @@ describe("shop catalog", () => {
   });
 
   it("offers to try on gear from its details", () => {
-    vi.spyOn(ItemWithEffects, "default").mockImplementation(({ notice }) => (
-      <>{notice}</>
-    ));
     pageItems = [item({ id: "sword", name: "Sword", characterProfile: "katana" })];
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Sword/ }));
-    expect(view.getByRole("button", { name: "Try on Sword" })).toBeTruthy();
+    const tryOn = view.getByRole("button", { name: "Try on Sword" });
+    expect(tryOn.className).toContain("h-[36px]");
+    expect(tryOn.className).toContain("pointer-coarse:h-[44px]");
+    expect(tryOn.className).not.toContain("text-xs");
   });
 
   it("shows how to earn silver in the catalog and with an item the player is short for", () => {
@@ -880,16 +1019,12 @@ describe("shop catalog", () => {
     expect(view.getAllByText("How to earn silver")).toHaveLength(1);
     fireEvent.click(view.getByRole("button", { name: /Relic/ }));
     expect(
-      within(view.getByRole("region", { name: "Relic" })).getByText(
-        "How to earn silver",
-      ),
+      within(buyWindow(view, "Relic")).getByText("How to earn silver"),
     ).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Close item" }));
     fireEvent.click(view.getByRole("button", { name: /Charm/ }));
     expect(
-      within(view.getByRole("region", { name: "Charm" })).queryByText(
-        "How to earn silver",
-      ),
+      within(buyWindow(view, "Charm")).queryByText("How to earn silver"),
     ).toBeNull();
   });
 
@@ -898,15 +1033,22 @@ describe("shop catalog", () => {
     period = "MONTHLY";
     const view = renderShop();
     fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    expect(view.getByRole("region", { name: "Bow" }).textContent).toContain(
-      "this month · resets on the 1st (UTC)",
+    expect(buyWindow(view, "Bow").textContent).toContain(
+      "this month, resets on the 1st (UTC)",
     );
   });
 
-  it("opens the item in a bottom sheet", () => {
-    const view = renderShop();
-    expect(view.queryByRole("complementary", { name: "Item" })).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: /Bow/ }));
-    expect(view.getByRole("dialog", { name: "Bow" })).toBeTruthy();
+  it.each([
+    ["phone", true],
+    ["desktop", false],
+  ])("buys in the same window on a %s", (_device, isPhone) => {
+    vi.spyOn(mediaQuery, "useMediaQuery").mockReturnValue(isPhone);
+    vi.spyOn(pagination, "useInfinitePagination").mockImplementation(() => undefined);
+    const view = renderResponsiveShop({ defaultType: "CONSUMABLE" });
+    fireEvent.click(view.getByRole("button", { name: /^Pill/ }));
+    const opened = within(buyWindow(view, "Pill"));
+    fireEvent.click(opened.getByRole("button", { name: "10" }));
+    expect(buyButton(view).textContent).toBe("Buy for 200 ryo");
+    expect(opened.getByRole("region", { name: "Details" })).toBeTruthy();
   });
 });

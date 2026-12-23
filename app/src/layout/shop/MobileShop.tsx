@@ -3,7 +3,6 @@
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/app/_trpc/client";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { TUTORIAL_ITEM_ID } from "@/drizzle/constants";
 import type { Item, ItemType } from "@/drizzle/schema";
 import { useLocalStorage } from "@/hooks/localstorage";
@@ -18,7 +17,7 @@ import {
 import Loader from "@/layout/Loader";
 import { QueryError } from "@/layout/QueryError";
 import type { ShopProps } from "@/layout/Shop";
-import { ShopInspector } from "@/layout/shop/ShopInspector";
+import { BuyWindow } from "@/layout/shop/BuyWindow";
 import { ShopItemCard } from "@/layout/shop/ShopItemCard";
 import { cn } from "@/libs/shadui";
 import type { ShopCurrency } from "@/libs/shop";
@@ -32,13 +31,14 @@ import {
 } from "@/libs/shop";
 import type { ShopSort } from "@/libs/shopCatalog";
 import { SHOP_SORTS, shopTypeChips, sortShopItems } from "@/libs/shopCatalog";
+import { showMutationToast } from "@/libs/toast";
 import { isTutorialItemBuyStep, isTutorialPageMatch } from "@/libs/tutorial";
 import { useAwake, usePublicPathname } from "@/utils/routing";
 
 /** Catalog rows per request; the whole catalog loads so the type chips can count it. */
 const SHOP_CATALOG_PAGE_SIZE = 100;
 
-/** Mobile shop catalog with local search, type counts and a purchase sheet. */
+/** Mobile shop catalog with local search, type counts and the buy window. */
 export const MobileShop: React.FC<ShopProps> = (props) => {
   const { userData, defaultType, minCost, minRepsCost, minSeichiSilverCost, catalog } =
     props;
@@ -193,26 +193,6 @@ export const MobileShop: React.FC<ShopProps> = (props) => {
       ? undefined
       : (catalog?.listId ?? (props.eventItems ? undefined : "tutorial-itemshop"));
 
-  const inspector = selected && (
-    <ShopInspector
-      key={selected.id}
-      item={selected}
-      userData={userData}
-      ryoFactor={shopItemDiscountFactor(discounts)}
-      discounts={discounts}
-      silverCopy={silverCopy}
-      silverRoutes={catalog?.silverRoutes}
-      isStarterPurchase={isItemBuyStep && selected.id === TUTORIAL_ITEM_ID}
-      onClose={() => setSelectedId(undefined)}
-      onPurchased={(itemId) => {
-        setSelectedId(undefined);
-        if (isItemBuyStep && itemId === TUTORIAL_ITEM_ID) {
-          void completeTutorialAction("buyItem");
-        }
-      }}
-    />
-  );
-
   return (
     <ContentBox
       title={props.title ?? "Item Shop"}
@@ -339,33 +319,27 @@ export const MobileShop: React.FC<ShopProps> = (props) => {
           </ul>
         </div>
       </div>
-      <Sheet
-        open={!!selected}
-        onOpenChange={(open) => !open && setSelectedId(undefined)}
-      >
-        <SheetContent
-          side="bottom"
-          // The inspector draws its own close button in its header.
-          showCloseButton={false}
-          className="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] outline-none"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            (event.currentTarget as HTMLElement | null)?.focus();
+      {selected && (
+        <BuyWindow
+          key={selected.id}
+          item={selected}
+          userData={userData}
+          ryoFactor={shopItemDiscountFactor(discounts)}
+          discounts={discounts}
+          silverName={silverCopy.purchase}
+          silverRoutes={catalog?.silverRoutes}
+          isStarterPurchase={isItemBuyStep && selected.id === TUTORIAL_ITEM_ID}
+          returnFocusRef={returnFocusRef}
+          onClose={() => setSelectedId(undefined)}
+          onPurchased={(result, itemId) => {
+            // The list scrolls far below the page's top, so the result is a toast here.
+            showMutationToast(result);
+            setSelectedId(undefined);
+            if (isItemBuyStep && itemId === TUTORIAL_ITEM_ID)
+              void completeTutorialAction("buyItem");
           }}
-          onCloseAutoFocus={(event) => {
-            if (returnFocusRef.current?.isConnected) {
-              event.preventDefault();
-              returnFocusRef.current.focus();
-            }
-          }}
-          // The sheet's strict containment would ignore the inspector's height; keep it
-          // content-sized up to the maximum.
-          style={{ contain: "layout paint" }}
-        >
-          <SheetTitle className="sr-only">{selected?.name ?? "Item"}</SheetTitle>
-          {inspector}
-        </SheetContent>
-      </Sheet>
+        />
+      )}
     </ContentBox>
   );
 };

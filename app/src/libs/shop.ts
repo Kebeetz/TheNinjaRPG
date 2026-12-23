@@ -98,6 +98,33 @@ export const shopItemPrices = (
   ];
 };
 
+/**
+ * The amounts a buyer can pick with one tap, as far as the purchase allows more than them.
+ * The most the player can pay for is left out, as Max already stands for it.
+ */
+export const shopQuickAmounts = (maxQuantity: number, affordable?: number) =>
+  [10, 25].filter((amount) => amount < maxQuantity && amount !== affordable);
+
+/** The most units the player can pay for, up to `maxQuantity`; 0 when not even one. */
+export const getMaxAffordableQuantity = (
+  user: Parameters<typeof canAffordShopPrice>[0],
+  item: Pick<Item, "cost" | "repsCost" | "seichiSilverCost">,
+  ryoFactor: number,
+  maxQuantity: number,
+) => {
+  let quantity = maxQuantity;
+  while (
+    quantity > 0 &&
+    !canAffordShopPrice(user, getShopStackPrice(item, quantity, ryoFactor))
+  )
+    quantity--;
+  return quantity;
+};
+
+/** A currency's name in a sentence; shops call their silver by different names. */
+export const shopCurrencyName = (currency: ShopCurrency, silverName: string) =>
+  currency === "ryo" ? "ryo" : currency === "rep" ? "reputation points" : silverName;
+
 /** How much of each currency the player is short of to pay these prices. */
 export const missingForPrices = (
   prices: ShopPrice[],

@@ -1,6 +1,6 @@
 import type { Item } from "@/drizzle/schema";
 import ContentImage from "@/layout/ContentImage";
-import { rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import { ShopPriceTag } from "@/layout/shop/ShopPriceTag";
 import { cn } from "@/libs/shadui";
 import type { ShopCurrency, ShopPrice } from "@/libs/shop";

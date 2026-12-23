@@ -113,6 +113,7 @@ export function ItemDetails({
   item,
   owned,
   isCompared = false,
+  isInBuyWindow = false,
 }: {
   item: DetailedItem &
     ComparableUserItem["item"] & {
@@ -123,6 +124,8 @@ export function ItemDetails({
   /** One physical copy's own state, such as an auction lot's. */
   owned?: Partial<OwnedState>;
   isCompared?: boolean;
+  /** Leaves out the shop price and purchase limit, which the buy window shows itself. */
+  isInBuyWindow?: boolean;
 }) {
   const userItem = asUserItem(item, owned);
   const { comparison, slots, pick } = useWornComparison(userItem, isCompared);
@@ -145,7 +148,7 @@ export function ItemDetails({
   const { imbuements } = userItemDisplay(userItem);
   const details = [
     ...itemDetailRows(
-      item,
+      isInBuyWindow ? { ...item, inShop: false } : item,
       {
         bloodline: bloodlines?.find(({ id }) => id === item.bloodlineId)?.name,
         skill: skills?.find(({ id }) => id === item.requiredSkillId)?.name,
