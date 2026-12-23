@@ -86,6 +86,8 @@ const stubApi = (
     }),
     auction: router(auction),
     occupation: router(occupation),
+    bloodline: router(),
+    skillTree: router(),
     kessen: router(),
     profile: router(),
     useUtils: () => router(),
@@ -164,15 +166,26 @@ it("shows only finished imbuements on an auction listing", () => {
           expiresAt: new Date(Date.now() + 60_000),
           bids: [],
           seller: { userId: "seller", username: "Seller", avatar: "/seller.webp" },
-          item: imbuedRow.item,
+          item: { ...imbuedRow.item, slot: "HAND", canBeImbued: true, effects: [] },
           quantity: 1,
-          userItem: imbuedRow,
+          userItem: {
+            ...imbuedRow,
+            imbuements: imbuedRow.imbuements.map((entry) => ({
+              ...entry,
+              item: { ...entry.item, effects: [] },
+            })),
+          },
         },
       }),
     },
   });
-  render(<AuctionDetailsDialog auctionId="listing" isOpen setIsOpen={vi.fn()} />);
-  expectOnlyFinishedCrystal();
+  render(
+    <AppRouterContext.Provider value={{} as never}>
+      <AuctionDetailsDialog auctionId="listing" isOpen setIsOpen={vi.fn()} />
+    </AppRouterContext.Provider>,
+  );
+  expect(screen.getByText("Imbued with Finished Crystal")).toBeTruthy();
+  expect(screen.queryByText(/Unfinished Crystal/)).toBeNull();
 });
 
 it("shows only finished imbuements on an offered item", () => {

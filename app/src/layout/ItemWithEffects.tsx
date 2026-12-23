@@ -130,6 +130,8 @@ export interface ItemWithEffectsProps {
   showStatistic?: "bloodline" | "item" | "jutsu" | "ai";
   showCopy?: "quest" | "ai" | "item" | "jutsu";
   hideTitle?: boolean;
+  /** Leaves out the title, its controls and the line below, where the name stands above. */
+  hideHeader?: boolean;
   /** Turns the entry name into a link to its own page, so list views give search
    *  engines a crawlable path to each piece of content. */
   detailHref?: string;
@@ -291,6 +293,7 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
     showStatistic,
     showCopy,
     hideTitle,
+    hideHeader,
     detailHref,
     hideDetails,
     showEvolutions,
@@ -316,7 +319,8 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
   const isNonCombatItem = isFurniture || isCard || isCardPack;
   // Without a title or header controls, Kessen goods skip the empty header strip.
   const showHeader =
-    !hideTitle || !!showStatistic || !!showEdit || !(isCard || isCardPack);
+    !hideHeader &&
+    (!hideTitle || !!showStatistic || !!showEdit || !(isCard || isCardPack));
 
   // Get bloodline / sage-mode names for requirement labels
   const { data: bloodlinesData } = api.bloodline.getAllNames.useQuery();

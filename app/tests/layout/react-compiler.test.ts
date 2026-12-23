@@ -103,6 +103,8 @@ const targets = [
   ["layout/items/useWornComparison.ts", ["useWornComparison"]],
   ["layout/items/FilterWindow.tsx", ["FilterWindow"]],
   ["layout/items/ScrollStrip.tsx", ["ScrollStrip"]],
+  ["screens/auctionhouse/Listings.tsx", ["AuctionListing", "AuctionLotCard"]],
+  ["screens/auctionhouse/ListingDetailsDialog.tsx", ["AuctionDetailsDialog"]],
   ["layout/travel/StealthControls.tsx", ["StealthControls"]],
   ["screens/travel/TravelView.tsx", ["TravelView", "TravelMapControls"]],
   ["screens/bank/BankScreen.tsx", ["BankScreen"]],

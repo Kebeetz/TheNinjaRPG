@@ -2,6 +2,7 @@
 
 import {
   Landmark,
+  type LucideIcon,
   Search,
   Timer,
   TrendingDown,
@@ -12,34 +13,38 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { api, type RouterInputs } from "@/app/_trpc/client";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
-import { Separator } from "@/components/ui/separator";
 import {
   AUCTION_BIDDER_LEVEL_MAX,
   AUCTION_BIDDER_LEVEL_MIN,
   type AuctionListingState,
-  IMG_AVATAR_DEFAULT,
 } from "@/drizzle/constants";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useAvatarRenditionWidth } from "@/layout/Avatar";
-import { getRarityBackground } from "@/layout/ContentImage";
 import Countdown from "@/layout/Countdown";
-import Image from "@/layout/Image";
-import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
+import { ItemTile } from "@/layout/items/ItemTile";
+import { rarityLabel } from "@/layout/items/rarity";
 import Loader from "@/layout/Loader";
+import { hasFortification } from "@/libs/fortify";
+import { finishedImbuementItems, showsItemLevelBadge } from "@/libs/item";
+import { itemKindWord } from "@/libs/itemStats";
+import { isKessenGood } from "@/libs/kessen/cardSale";
+import { isKessenPackId } from "@/libs/kessen/packs";
 import { useInfinitePagination } from "@/libs/pagination";
 import { cn } from "@/libs/shadui";
 import {
   type AuctionListingRow,
-  auctionCurrencyUnit,
   formatAuctionCurrency,
-  formatAuctionPerUnitLine,
 } from "@/screens/auctionhouse/format";
-import { AuctionDetailsDialog } from "@/screens/auctionhouse/ListingDetailsDialog";
+import {
+  AuctionDetailsDialog,
+  LotPrice,
+  listedCopy,
+  priceOfOne,
+} from "@/screens/auctionhouse/ListingDetailsDialog";
+import { capitalizeFirstLetter } from "@/utils/string";
 import { useRequiredUserDataSelector } from "@/utils/UserContext";
 
 /** Browse filtered auction lots and open details for the selected entry. */
@@ -219,7 +224,7 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
         </div>
       </div>
 
-      <div className="pt-3" aria-busy={isLoading || isUpdatingFilters}>
+      <div className="@container pt-3" aria-busy={isLoading || isUpdatingFilters}>
         {isUpdatingFilters && allListings.length > 0 && (
           <p role="status" className="text-muted-foreground text-sm">
             Updating lots…
@@ -251,7 +256,9 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
           </div>
         ) : allListings.length > 0 ? (
           <>
-            <ul className="grid list-none gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {/* Two tiles on a phone, three in the classic centre column of about 650px,
+                four where a layout is wider, so the art stays large in all of them. */}
+            <ul className="grid list-none grid-cols-2 gap-[10px] @min-[480px]:grid-cols-3 @min-[600px]:gap-[14px] @min-[760px]:grid-cols-4">
               {allListings.map((listing) => (
                 <li key={listing.id} className="flex min-h-0 min-w-0">
                   <AuctionLotCard
@@ -307,217 +314,131 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
   );
 };
 
-/** Summarize pricing, bid standing and bidder eligibility before opening lot details. */
+/**
+ * A lot as a tile: the listed copy's level, wear and stack size on its art, then what else
+ * sets the copy apart, its prices, who sells it and how long it runs.
+ */
 const AuctionLotCard: React.FC<AuctionLotCardProps> = ({
   listing,
   timeDiff,
   bidStanding,
   onOpen,
 }) => {
-  const item = listing.item;
-  const currencyLabel = auctionCurrencyUnit(listing.currencyType);
-  const stackQuantity = listing.quantity;
-  const showPerUnitPricing = item.canStack && stackQuantity > 1;
-  const { bidderMinLevel, bidderMaxLevel } = listing;
+  const { item, quantity, bidderMinLevel, bidderMaxLevel, currencyType } = listing;
+  const copy = listedCopy(listing);
+  const isStack = item.canStack && quantity > 1;
+  const imbuementCount = copy ? finishedImbuementItems(copy).length : 0;
+  const extras = [
+    imbuementCount > 0 &&
+      `${imbuementCount} ${imbuementCount === 1 ? "imbuement" : "imbuements"}`,
+    copy && hasFortification(copy) && "fortified",
+  ].filter(Boolean);
   const showBidderLevelHint =
     listing.listingType === "AUCTION" &&
     (bidderMinLevel > AUCTION_BIDDER_LEVEL_MIN ||
       bidderMaxLevel < AUCTION_BIDDER_LEVEL_MAX);
-  const avatarWidth = useAvatarRenditionWidth(26);
+  /** What one of a stack costs at this price. */
+  const perUnit = (price: number) =>
+    isStack && (
+      <span className="block tabular-nums">
+        {priceOfOne(price, quantity, currencyType)}
+      </span>
+    );
 
   return (
-    <button
-      type="button"
+    <ItemTile
+      item={item}
+      level={copy && showsItemLevelBadge(item) ? copy.level : undefined}
+      quantity={isStack ? quantity : undefined}
+      wear={
+        copy && item.maxDurability > 0 && !isKessenGood(item)
+          ? { current: copy.durability, max: item.maxDurability }
+          : undefined
+      }
       onClick={onOpen}
+      note={
+        <>
+          {bidStanding && <BidStandingBadge standing={bidStanding} />}
+          <span className="block">
+            {/* The tile itself reads the rarity out. */}
+            <span aria-hidden>{rarityLabel[item.rarity]} </span>
+            {lotKind(item)}
+          </span>
+          {extras.length > 0 && (
+            <span className="block font-semibold">
+              {capitalizeFirstLetter(extras.join(", "))}
+            </span>
+          )}
+          {showBidderLevelHint && (
+            <span className="block">
+              Bidders: levels {bidderMinLevel}–{bidderMaxLevel}
+            </span>
+          )}
+          <span className="mt-[5px] block">
+            <LotPrice
+              label="Current price"
+              amount={listing.currentPrice}
+              currencyType={currencyType}
+              className="text-card-foreground text-[1.083rem]"
+            />
+          </span>
+          {perUnit(listing.currentPrice)}
+          {listing.buyoutPrice != null && (
+            <>
+              <span className="block tabular-nums">
+                Buyout {formatAuctionCurrency(listing.buyoutPrice, currencyType)}
+              </span>
+              {perUnit(listing.buyoutPrice)}
+            </>
+          )}
+          <span className="mt-[5px] block truncate">
+            From {listing.seller?.username ?? "Unknown"}
+          </span>
+          {listing.listingType === "DIRECT" && (
+            <span className="block truncate">
+              Offered to {listing.targetUser?.username ?? "Unknown buyer"}
+            </span>
+          )}
+          <span className="block tabular-nums">
+            {listing.status === "ACTIVE" ? (
+              <>
+                <Timer
+                  className="mr-[3px] inline h-[12px] w-[12px] align-[-2px]"
+                  aria-hidden
+                />
+                <span className="sr-only">Ends in </span>
+                <Countdown targetDate={listing.expiresAt} timeDiff={timeDiff} />
+              </>
+            ) : (
+              capitalizeFirstLetter(listing.status)
+            )}
+          </span>
+        </>
+      }
+    />
+  );
+};
+
+/** "sword", "card pack"; cards by the set they belong to. */
+const lotKind = (item: AuctionListingRow["item"]) => {
+  if (item.itemType === "CARD")
+    return item.cardData?.variant === "FORBIDDEN" ? "Forbidden card" : "Kessen card";
+  return itemKindWord({ ...item, isPack: isKessenPackId(item.id) }).toLowerCase();
+};
+
+/** How the viewer's own bid on a lot stands. */
+const BidStandingBadge = ({ standing }: { standing: BidStanding }) => {
+  const { label, Icon, className } = BID_STANDINGS[standing];
+  return (
+    <span
       className={cn(
-        "group flex h-full w-full flex-col rounded-xl border bg-card text-left shadow-sm transition-all",
-        "hover:border-primary/50 hover:shadow-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+        "text-card-foreground my-[3px] flex w-fit items-center gap-[4px] rounded-[6px] border px-[7px] font-bold",
+        className,
       )}
     >
-      <div className="flex min-h-0 flex-1 gap-3 p-3">
-        <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border-2 border-black">
-          <Image
-            src={getRarityBackground(item.rarity)}
-            alt=""
-            width={80}
-            height={80}
-            className="pointer-events-none absolute inset-0 h-full w-full rounded-[10px] object-cover"
-            unoptimized
-          />
-          {item.image ? (
-            <div className="absolute inset-0 flex items-center justify-center p-1">
-              <Image
-                src={item.image}
-                alt={item.name}
-                width={80}
-                height={80}
-                className="max-h-full max-w-full object-contain"
-                unoptimized
-              />
-            </div>
-          ) : null}
-        </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <p className="line-clamp-2 font-semibold text-sm leading-snug">{item.name}</p>
-          {item.itemType === "CARD" && (
-            <p className={cn("font-semibold text-xs", rarityTextClass[item.rarity])}>
-              {rarityLabel[item.rarity]}{" "}
-              {item.cardData?.variant === "FORBIDDEN"
-                ? "Forbidden card"
-                : "Kessen card"}
-            </p>
-          )}
-          {bidStanding ? (
-            <div className="mt-1.5">
-              {bidStanding === "winning" && (
-                <Badge
-                  variant="outline"
-                  className="gap-1 border-emerald-500/50 bg-emerald-500/10 font-medium text-[10px] text-emerald-900 dark:text-emerald-100"
-                >
-                  <TrendingUp className="h-3 w-3" />
-                  Winning
-                </Badge>
-              )}
-              {bidStanding === "outbid" && (
-                <Badge
-                  variant="outline"
-                  className="gap-1 border-amber-500/50 bg-amber-500/10 font-medium text-[10px] text-amber-950 dark:text-amber-100"
-                >
-                  <TrendingDown className="h-3 w-3" />
-                  Outbid
-                </Badge>
-              )}
-              {bidStanding === "won" && (
-                <Badge
-                  variant="outline"
-                  className="gap-1 border-primary/40 bg-primary/10 font-medium text-[10px]"
-                >
-                  <Trophy className="h-3 w-3" />
-                  Won
-                </Badge>
-              )}
-              {bidStanding === "lost" && (
-                <Badge
-                  variant="outline"
-                  className="gap-1 border-muted-foreground/30 bg-muted/50 font-medium text-[10px] text-muted-foreground"
-                >
-                  <XCircle className="h-3 w-3" />
-                  Lost
-                </Badge>
-              )}
-            </div>
-          ) : null}
-          <div className="mt-1.5 space-y-1.5 text-xs">
-            <div>
-              <p className="mb-0.5 text-[10px] text-muted-foreground uppercase tracking-wide">
-                Seller
-              </p>
-              <div className="flex min-w-0 items-center gap-2">
-                <Image
-                  src={listing.seller?.avatar ?? IMG_AVATAR_DEFAULT}
-                  alt={`${listing.seller?.username ?? "Seller"} avatar`}
-                  width={avatarWidth}
-                  height={avatarWidth}
-                  className="size-[26px] shrink-0 rounded-full border border-border object-cover"
-                  unoptimized
-                />
-                <span className="truncate font-medium text-foreground">
-                  {listing.seller?.username ?? "Unknown"}
-                </span>
-              </div>
-            </div>
-            {showBidderLevelHint ? (
-              <p className="text-[10px] text-muted-foreground leading-snug">
-                Bidders: levels {bidderMinLevel}–{bidderMaxLevel}
-              </p>
-            ) : null}
-            {listing.listingType === "DIRECT" && (
-              <div>
-                <p className="mb-0.5 text-[10px] text-muted-foreground uppercase tracking-wide">
-                  Offered to
-                </p>
-                <div className="flex min-w-0 items-center gap-2">
-                  {listing.targetUser ? (
-                    <>
-                      <Image
-                        src={listing.targetUser.avatar ?? IMG_AVATAR_DEFAULT}
-                        alt={`${listing.targetUser.username} avatar`}
-                        width={avatarWidth}
-                        height={avatarWidth}
-                        className="size-[26px] shrink-0 rounded-full border border-border object-cover"
-                        unoptimized
-                      />
-                      <span className="truncate font-medium text-foreground">
-                        {listing.targetUser.username}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground italic">Unknown buyer</span>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-          {item.canStack && listing.quantity > 1 ? (
-            <p className="mt-1.5 text-muted-foreground text-xs">
-              Qty {listing.quantity}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <Separator className="shrink-0 opacity-60" />
-      <div className="flex shrink-0 items-end justify-between gap-2 p-3 pt-2">
-        <div className="min-h-[4.25rem]">
-          <p className="text-[10px] text-muted-foreground uppercase tracking-wider">
-            Current
-          </p>
-          <p className="font-bold text-base text-emerald-700 tabular-nums dark:text-emerald-400">
-            {listing.currentPrice.toLocaleString()}{" "}
-            <span className="font-semibold text-muted-foreground text-xs">
-              {currencyLabel}
-            </span>
-          </p>
-          {showPerUnitPricing ? (
-            <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums leading-tight">
-              {formatAuctionPerUnitLine(
-                listing.currentPrice,
-                stackQuantity,
-                listing.currencyType,
-              )}
-            </p>
-          ) : null}
-          <p
-            className={cn(
-              "text-muted-foreground text-xs leading-tight",
-              listing.buyoutPrice == null && "invisible",
-            )}
-            aria-hidden={listing.buyoutPrice == null}
-          >
-            {listing.buyoutPrice != null
-              ? `Buyout ${formatAuctionCurrency(listing.buyoutPrice, listing.currencyType)}`
-              : "—"}
-          </p>
-          {listing.buyoutPrice != null && showPerUnitPricing ? (
-            <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums leading-tight">
-              {formatAuctionPerUnitLine(
-                listing.buyoutPrice,
-                stackQuantity,
-                listing.currencyType,
-              )}
-            </p>
-          ) : null}
-        </div>
-        <div className="flex min-h-[4.25rem] flex-col items-end justify-end gap-0.5 text-right">
-          <div className="flex items-center gap-1 text-[10px] text-muted-foreground uppercase tracking-wide">
-            <Timer className="h-3 w-3" />
-            Ends
-          </div>
-          <div className="font-medium text-foreground text-xs tabular-nums">
-            <Countdown targetDate={listing.expiresAt} timeDiff={timeDiff} />
-          </div>
-        </div>
-      </div>
-    </button>
+      <Icon className="h-[12px] w-[12px]" aria-hidden />
+      {label}
+    </span>
   );
 };
 
@@ -539,6 +460,33 @@ function getAuctionBidStanding(
 }
 
 type BidStanding = "winning" | "outbid" | "won" | "lost";
+
+const BID_STANDINGS: Record<
+  BidStanding,
+  { label: string; Icon: LucideIcon; className: string }
+> = {
+  winning: {
+    label: "Winning",
+    Icon: TrendingUp,
+    className:
+      "border-emerald-500/50 bg-emerald-500/10 text-emerald-900 dark:text-emerald-100",
+  },
+  outbid: {
+    label: "Outbid",
+    Icon: TrendingDown,
+    className: "border-amber-500/50 bg-amber-500/10 text-amber-950 dark:text-amber-100",
+  },
+  won: {
+    label: "Won",
+    Icon: Trophy,
+    className: "border-primary/40 bg-primary/10",
+  },
+  lost: {
+    label: "Lost",
+    Icon: XCircle,
+    className: "border-muted-foreground/30 bg-muted/50",
+  },
+};
 
 export type BrowseTab = "AUCTION" | "DIRECT" | "REQUEST" | "TRADE" | "MINE" | "MY_BIDS";
 
