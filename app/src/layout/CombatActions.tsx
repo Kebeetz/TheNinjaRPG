@@ -15,6 +15,8 @@ import ContentImage from "@/layout/ContentImage";
 import DurabilityBar from "@/layout/DurabilityBar";
 import ElementImage from "@/layout/ElementImage";
 import ItemWithEffects from "@/layout/ItemWithEffects";
+import { ArtBadges } from "@/layout/items/ArtBadges";
+import { rarityFrameClass, rarityLabel } from "@/layout/items/rarity";
 import {
   getActionPointCost,
   getActionSelectionId,
@@ -25,12 +27,16 @@ import type { CombatAction, ReturnedBattle } from "@/libs/combat/types";
 import { isActionRangeLimited } from "@/libs/hexgrid";
 import { cn } from "@/libs/shadui";
 import { canChangeContent, getContentRole } from "@/utils/permissions";
+import { formatAmount } from "@/utils/string";
 import { useUserDataSelector } from "@/utils/UserContext";
 import type { ZodAllTags } from "@/validators/combat";
 
 interface ActionItemProps
   extends Partial<
-    Pick<CombatAction, "target" | "range" | "method" | "coordinateTargeting">
+    Pick<
+      CombatAction,
+      "target" | "range" | "method" | "coordinateTargeting" | "quantity" | "data"
+    >
   > {
   id: string;
   userItemId?: string;
@@ -306,6 +312,8 @@ export const ActionOption: React.FC<ActionOptionProps> = (props) => {
   ];
   const effectiveActionCost = getEffectiveActionCost(item, settings);
   const insufficientAP = lacksActionPoints(effectiveActionCost, settings);
+  const battleItem = settings.combatMode ? getBattleItem(item) : undefined;
+  const stack = battleItem?.quantity ?? 1;
 
   // Keep unavailable actions unselectable for both pointer and keyboard activation.
   const handleClick = () => {
@@ -318,7 +326,11 @@ export const ActionOption: React.FC<ActionOptionProps> = (props) => {
       image={image}
       alt={name}
       rarity={rarity}
-      className={cn(settings.aspectRatioClass)}
+      className={cn(
+        settings.aspectRatioClass,
+        // Battle tiles show rarity on their edge only, without the texture behind the art.
+        battleItem && rarityFrameClass[battleItem.rarity],
+      )}
       roundFull={settings.roundFull}
       hideBorder={settings.hideBorder}
       frames={frames}
@@ -381,6 +393,7 @@ export const ActionOption: React.FC<ActionOptionProps> = (props) => {
               <TooltipContent side="top" className="max-w-60 text-left">
                 <p className="font-bold">{name}</p>
                 <p>{actionHoverSummary(item, effectiveActionCost)}</p>
+                {battleItem && <p>{battleItemSummary(battleItem)}</p>}
                 {cooldownPerc > 0 && <p>On cooldown</p>}
                 {insufficientAP && <p>Not enough AP</p>}
               </TooltipContent>
@@ -388,6 +401,15 @@ export const ActionOption: React.FC<ActionOptionProps> = (props) => {
           </TooltipProvider>
         ) : (
           art
+        )}
+        {/* Battle stack - bottom right corner, on a shade; taps go through to the action */}
+        {stack > 1 && (
+          <div className="pointer-events-none absolute inset-0 rounded-xl bg-linear-to-b from-transparent from-50% to-black/65">
+            {/* Slightly nearer the edge, clear of the help icon on the smallest tiles. */}
+            <div className="absolute inset-y-0 -right-[3px] left-0">
+              <ArtBadges quantity={stack} />
+            </div>
+          </div>
         )}
         {/* Count overlay - bottom right corner (amber = stack / jutsu quantity) */}
         {props.count !== undefined && (settings.labelSingles || props.count > 1) && (
@@ -533,6 +555,22 @@ const actionHoverSummary = (item: ActionItemProps, actionCost: number | undefine
     .filter(Boolean)
     .join(" · ");
 };
+
+/** Rarity and stack of an item action, which battle keeps beside the action itself. */
+const getBattleItem = ({ type, data, quantity }: ActionItemProps) =>
+  type === "item" && data && "rarity" in data
+    ? { rarity: data.rarity, isUsedUp: data.destroyOnUse, quantity }
+    : undefined;
+
+/** An item's rarity and, where using it spends a copy, how many remain: "Epic, 3 left". */
+const battleItemSummary = ({
+  rarity,
+  isUsedUp,
+  quantity,
+}: NonNullable<ReturnType<typeof getBattleItem>>) =>
+  isUsedUp && quantity !== undefined
+    ? `${rarityLabel[rarity]}, ${formatAmount(quantity)} left`
+    : rarityLabel[rarity];
 
 /** End Turn is spent when used; the other basic moves stay selected into the next round. */
 const keepsSelectionNextRound = (item: ActionItemProps | undefined) =>
