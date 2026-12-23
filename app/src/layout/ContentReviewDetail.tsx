@@ -1044,6 +1044,7 @@ const InTheGame: React.FC<{
         <ItemWithEffects
           item={fields as Parameters<typeof ItemWithEffects>[0]["item"]}
           hideDates
+          showRawData
         />
       )}
       {activeQuestScene && (

@@ -105,12 +105,16 @@ export function ItemHeading({
  * one copy's level, wear, upgrades and imbuements. With `isCompared` it first shows the
  * item's stats beside those of the gear the player wears in its place. Goods and cards show
  * no battle effects. What a seed, crop or fertilizer does on the farm is not part of it and
- * stands beside it.
+ * stands beside it. `isCompact` keeps to effects, upgrades and how the item is used in
+ * battle, for small popovers there. `hasFluidColumns` lists the details in one column where
+ * two would be too narrow to read.
  */
 export function ItemDetails({
   item,
   owned,
   isCompared = false,
+  isCompact = false,
+  hasFluidColumns = false,
 }: {
   item: DetailedItem &
     ComparableUserItem["item"] & {
@@ -120,6 +124,8 @@ export function ItemDetails({
   /** One physical copy's own state, such as an auction lot's. */
   owned?: Partial<OwnedState>;
   isCompared?: boolean;
+  isCompact?: boolean;
+  hasFluidColumns?: boolean;
 }) {
   const userItem = asUserItem(item, owned);
   const { comparison, slots, pick } = useWornComparison(userItem, isCompared);
@@ -140,7 +146,7 @@ export function ItemDetails({
         skill: skills?.find(({ id }) => id === item.requiredSkillId)?.name,
       },
       userItem.level,
-    ),
+    ).filter(({ label }) => !isCompact || BATTLE_ROWS.includes(label)),
     ...fortificationRows(userItem),
   ];
   return (
@@ -176,12 +182,12 @@ export function ItemDetails({
         </section>
       ))}
       <section aria-label="Details" className="flex flex-col gap-[6px]">
-        <DetailRows rows={details} />
+        <DetailRows rows={details} hasFluidColumns={hasFluidColumns} />
         {showsDurability(userItem) && (
           <Durability current={userItem.durability} max={item.maxDurability} />
         )}
       </section>
-      {item.description && (
+      {!isCompact && item.description && (
         <div
           data-reading-text
           className="border-input text-muted-foreground text-scaled-13 border-t pt-[10px] leading-snug"
@@ -342,3 +348,15 @@ export function Durability({ current, max }: { current: number; max: number }) {
     </div>
   );
 }
+
+/** The details that matter while choosing an action. */
+const BATTLE_ROWS = [
+  "Target",
+  "Method",
+  "Range",
+  "Cooldown",
+  "Chakra cost",
+  "Stamina cost",
+  "Health cost",
+  "Action cost",
+];

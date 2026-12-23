@@ -43,12 +43,7 @@ import {
   getImbuementRankCapMessage,
 } from "@/libs/crafting";
 import { getActiveServiceForSlot } from "@/libs/craftingServices";
-import {
-  calcItemRepairCost,
-  finishedImbuementItems,
-  finishedImbuements,
-  isImbuing,
-} from "@/libs/item";
+import { calcItemRepairCost, finishedImbuements, isImbuing } from "@/libs/item";
 import { calcRepairAllCost } from "@/libs/repair";
 import { showRetryableErrorToast } from "@/libs/retryableToast";
 import { showMutationToast } from "@/libs/toast";
@@ -650,13 +645,15 @@ export default function OccupationCrafting({
                 <CardContent>
                   <div className="flex flex-col gap-4">
                     <p className="text-muted-foreground text-sm">
-                      You can imbue one item at a time. Imbueable Items comes back when
-                      this one finishes.
+                      Adding {activeImbuement.item.name}. You can imbue one item at a
+                      time. Imbueable Items comes back when this one finishes.
                     </p>
                     <ItemWithEffects
                       item={{
                         ...activeImbuingItem.item,
-                        imbuements: activeImbuingItem.imbuements.map((i) => i.item),
+                        imbuements: shownImbuements(activeImbuingItem).map(
+                          (i) => i.item,
+                        ),
                       }}
                       key={activeImbuingItem.id}
                     />
@@ -1073,7 +1070,7 @@ export default function OccupationCrafting({
                         <ItemWithEffects
                           item={{
                             ...userItem.item,
-                            imbuements: finishedImbuementItems(userItem, now),
+                            imbuements: shownImbuements(userItem).map((i) => i.item),
                             curDurability: userItem.durability,
                           }}
                         />

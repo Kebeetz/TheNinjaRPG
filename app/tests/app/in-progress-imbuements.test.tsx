@@ -300,9 +300,8 @@ it("uses server time for personal work, queue timers and finished imbuements", (
   expect(cardDetails("Manage Existing Imbuements")[0]?.textContent).toBe(
     "Finished Crystal",
   );
-  expect(cardDetails("Currently Imbuing")[0]?.textContent).toBe(
-    "Finished Crystal,Unfinished Crystal",
-  );
+  expect(cardDetails("Currently Imbuing")[0]?.textContent).toBe("Finished Crystal");
+  expect(screen.getByText(/^Adding Unfinished Crystal\./)).toBeTruthy();
 });
 
 it("refreshes the inventory when an imbuement finishes with Imbue closed", async () => {

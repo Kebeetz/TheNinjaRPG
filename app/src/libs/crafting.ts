@@ -261,7 +261,7 @@ export const getImbuementRankCapMessage = (
 /**
  * Explain why the player has nothing to imbue right now.
  * @param craftingRank - The user's crafting rank
- * @param imbuableItemCount - Owned items with the "Can be Imbued" property
+ * @param imbuableItemCount - Owned items that crystals can go into
  * @param openItemCount - Those items that can still take a crystal
  * @param crystalCount - Crystals available to use
  * @returns A player-facing explanation, or null when an item and a crystal can be picked
@@ -276,7 +276,7 @@ export const getImbueBlockedMessage = (
     return `You need to be at least Apprentice rank to imbue items. Apprentice starts at ${CRAFTING_REQUIRED_EXP.APPRENTICE.toLocaleString("en-US")} crafting experience.`;
   }
   if (imbuableItemCount === 0) {
-    return 'You don\'t own an item that can be imbued. Look for "Can be Imbued" under All details on an item.';
+    return "You don't own an item that can be imbued. Look for \"Max imbues\" in an item's details.";
   }
   if (openItemCount === 0) {
     return "Your imbuable items are all at their crystal cap, so none of them can take another crystal.";

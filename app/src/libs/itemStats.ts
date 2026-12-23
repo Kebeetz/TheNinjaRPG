@@ -1596,32 +1596,13 @@ export const goodDetailRows = (
   const rows: { label: string; value: string }[] = [];
   const add = (label: string, value: string | number) =>
     rows.push({ label, value: String(value) });
-  const addAmount = (label: string, amount: number, unit: string) => {
-    if (amount > 0) add(label, `${amount.toLocaleString()} ${unit}`);
-  };
   if (item.itemType === "MEAL")
     add("Lasts", formatExactLength(item.mealDurationSeconds));
   if (item.itemType === "FURNITURE" && item.furnitureData?.action)
     add("Home action", formatEnumLabel(item.furnitureData.action));
   if (item.itemType === "CRYSTAL" && item.crystalTargetTypes)
     add("Can imbue", formatEnumLabel(item.crystalTargetTypes));
-  if (item.isFarmSeed) {
-    add("Grows in", formatHoursMinutes(item.farmGrowTimeSeconds));
-    add("Farming level", item.farmMinLevel);
-    addAmount("Planting", getFarmPlantExperience(item), "XP");
-    addAmount("Farm shop", item.farmSellValue, "coins");
-  } else if (item.isFarmFertilizer) {
-    add("Grow time", `\u2212${formatExactLength(item.farmTimeReductionSeconds)}`);
-    addAmount("Applying", getFertilizerExperience(item), "XP");
-  } else if (item.farmSellValue > 0) {
-    addAmount("Farm price", item.farmSellValue, "coins");
-    addAmount("Harvesting", getFarmHarvestExperience(item), "XP");
-  }
-  if (item.farmExtractSeedCount > 0)
-    add(
-      "Extracts to",
-      `${item.farmExtractSeedCount} ${names.extractedSeed ?? "seeds"}`,
-    );
+  rows.push(...farmDetailRows(item, names.extractedSeed));
   // A level is asked for only when equipping, so goods that fit no slot need none.
   if (item.requiredLevel > 1 && fittingSlots(item).length > 0)
     add("Level to equip", item.requiredLevel);
@@ -1639,6 +1620,46 @@ export const goodDetailRows = (
   if (item.canBeTraded) add("Tradeable", "Yes");
   if (item.isEventItem) add("Event item", "Yes");
   return [...rows, ...shopRows(item)];
+};
+
+/** What a seed, crop or fertilizer does on the farm; nothing for any other item. */
+export const farmDetailRows = (
+  item: Pick<
+    GoodItem,
+    | "isFarmSeed"
+    | "isFarmFertilizer"
+    | "farmGrowTimeSeconds"
+    | "farmMinLevel"
+    | "farmPlantExperience"
+    | "farmHarvestExperience"
+    | "farmSellValue"
+    | "farmExtractSeedCount"
+    | "farmTimeReductionSeconds"
+    | "farmFertilizerExperience"
+  >,
+  extractedSeed?: string,
+): { label: string; value: string }[] => {
+  const rows: { label: string; value: string }[] = [];
+  const add = (label: string, value: string | number) =>
+    rows.push({ label, value: String(value) });
+  const addAmount = (label: string, amount: number, unit: string) => {
+    if (amount > 0) add(label, `${amount.toLocaleString()} ${unit}`);
+  };
+  if (item.isFarmSeed) {
+    add("Grows in", formatHoursMinutes(item.farmGrowTimeSeconds));
+    add("Farming level", item.farmMinLevel);
+    addAmount("Planting", getFarmPlantExperience(item), "XP");
+    addAmount("Farm shop", item.farmSellValue, "coins");
+  } else if (item.isFarmFertilizer) {
+    add("Grow time", `\u2212${formatExactLength(item.farmTimeReductionSeconds)}`);
+    addAmount("Applying", getFertilizerExperience(item), "XP");
+  } else if (item.farmSellValue > 0) {
+    addAmount("Farm price", item.farmSellValue, "coins");
+    addAmount("Harvesting", getFarmHarvestExperience(item), "XP");
+  }
+  if (item.farmExtractSeedCount > 0)
+    add("Extracts to", `${item.farmExtractSeedCount} ${extractedSeed ?? "seeds"}`);
+  return rows;
 };
 
 /**

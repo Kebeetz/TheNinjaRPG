@@ -29,13 +29,27 @@ import {
 import ContentImage from "@/layout/ContentImage";
 import DurabilityBar from "@/layout/DurabilityBar";
 import ElementImage from "@/layout/ElementImage";
+import { ArtBadges } from "@/layout/items/ArtBadges";
+import { DetailRows } from "@/layout/items/DetailRows";
+import { ItemArt, rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
+import { ItemDetails } from "@/layout/items/ItemDetails";
 import Link from "@/layout/Link";
+import type { BattleItem } from "@/libs/combat/catalog";
 import { getPreferredDamageElement } from "@/libs/combat/elementalDamage";
 import { getPotencyDescription, POTENCY_TAG_LABELS } from "@/libs/combat/potency";
+import type { CombatAction } from "@/libs/combat/types";
 import { getPreventTypeName, getStatTypeLabels } from "@/libs/combat/util";
 import { EVOLUTION_STAT_FIELDS } from "@/libs/evolution";
 import { getFarmPlantExperience } from "@/libs/farming";
 import { type Fortification, getFortifyProgress } from "@/libs/fortify";
+import { battleImbuements, showsItemLevelBadge } from "@/libs/item";
+import {
+  farmDetailRows,
+  goodUse,
+  isGoodsItem,
+  itemKindWord,
+  type OwnedState,
+} from "@/libs/itemStats";
 import { kessenPackSlots } from "@/libs/kessen/packContents";
 import { isKessenPackId, KESSEN_PACK_IDS } from "@/libs/kessen/packs";
 import { cardTextPlain, type KESSEN_TERMS, ROW_LABELS } from "@/libs/kessen/text";
@@ -43,6 +57,7 @@ import { masteryRewardLabels } from "@/libs/masteryRewards";
 import { getQuestRewardSummary } from "@/libs/objectives";
 import type { QuestListing } from "@/libs/quest/listing";
 import { cn } from "@/libs/shadui";
+import { isItemAvailableInStore } from "@/libs/shop";
 import { parseHtml } from "@/utils/parse";
 import { canChangeContent, isStaffRole } from "@/utils/permissions";
 import {
@@ -98,7 +113,7 @@ export interface ItemWithEffectsProps {
     | Bloodline
     | SageMode
     | (Item & {
-        imbuements?: Item[];
+        imbuements?: Pick<Item, "name" | "effects">[];
         fortification?: Fortification;
         curDurability?: number;
         level?: number;
@@ -144,6 +159,16 @@ export interface ItemWithEffectsProps {
   /** Replaces the default delete confirmation, e.g. with one that checks who owns the item. */
   deleteControl?: React.ReactNode;
   folderName?: string;
+  /**
+   * Staff tools only: shows an item's stored fields and effect tags instead of the plain
+   * words players read. It is set by the page, so staff see the player's view elsewhere.
+   */
+  showRawData?: boolean;
+  /**
+   * For small popovers in battle: an item's effects and how it is used, nothing else, with
+   * the art beside the name so the details get the full width.
+   */
+  isCompact?: boolean;
   /** Per-unit ryo price after the viewer's shop discounts; a lower price strikes through the list price. */
   shopRyoPrice?: number;
 }
@@ -303,6 +328,8 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
     onDelete,
     deleteControl,
     folderName,
+    showRawData,
+    isCompact,
     shopRyoPrice,
   } = props;
   // Only the role decides staff links, so other profile changes do not re-render each card.
@@ -315,6 +342,8 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
   // Furniture, cards and card packs never enter combat, so their combat stats and effects
   // are hidden.
   const isNonCombatItem = isFurniture || isCard || isCardPack;
+  const gear = showRawData || isNonCombatItem ? undefined : gearOf(item);
+  const showGearDetails = !!gear && !hideData;
   // Without a title or header controls, Kessen goods skip the empty header strip.
   const showHeader =
     !hideTitle || !!showStatistic || !!showEdit || !(isCard || isCardPack);
@@ -403,34 +432,50 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
   ];
 
   // Define image
-  let image =
-    "image" in item ? (
-      <div className="relative flex flex-col items-center justify-center">
-        <div className="relative">
-          <ContentImage
-            image={item.image}
-            frames={"frames" in item ? item.frames : undefined}
-            speed={"speed" in item ? item.speed : undefined}
-            rarity={"rarity" in item ? item.rarity : undefined}
-            alt={item.name}
-            className=""
-          />
-          {/* Durability bar */}
-          {!isNonCombatItem &&
-            "maxDurability" in item &&
-            "curDurability" in item &&
-            item.maxDurability !== undefined &&
-            item.curDurability !== undefined && (
-              <DurabilityBar
-                currentDurability={item.curDurability}
-                maxDurability={item.maxDurability}
-                position="top-right"
-                size="large"
-              />
-            )}
-        </div>
+  let image = gear ? (
+    <ItemArt
+      image={gear.item.image}
+      alt={item.name}
+      rarity={gear.item.rarity}
+      isShaded={false}
+      className={cn(
+        "isolate mx-auto aspect-square w-[88px] max-w-full rounded-[12px]",
+        !isCompact && "min-[430px]:w-[104px] md:w-40",
+      )}
+    >
+      {gear.owned.durability !== undefined && (
+        <ArtBadges
+          wear={{ current: gear.owned.durability, max: gear.item.maxDurability }}
+        />
+      )}
+    </ItemArt>
+  ) : "image" in item ? (
+    <div className="relative flex flex-col items-center justify-center">
+      <div className="relative">
+        <ContentImage
+          image={item.image}
+          frames={"frames" in item ? item.frames : undefined}
+          speed={"speed" in item ? item.speed : undefined}
+          rarity={"rarity" in item ? item.rarity : undefined}
+          alt={item.name}
+          className=""
+        />
+        {/* Durability bar */}
+        {!isNonCombatItem &&
+          "maxDurability" in item &&
+          "curDurability" in item &&
+          item.maxDurability !== undefined &&
+          item.curDurability !== undefined && (
+            <DurabilityBar
+              currentDurability={item.curDurability}
+              maxDurability={item.maxDurability}
+              position="top-right"
+              size="large"
+            />
+          )}
       </div>
-    ) : null;
+    </div>
+  ) : null;
   if ("href" in item && item.href) {
     image = <Link href={item.href}>{image}</Link>;
   }
@@ -445,15 +490,28 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
         : undefined;
   return (
     <div className="mb-3 flex flex-row items-center rounded-lg border bg-popover p-2 align-middle shadow-sm">
-      {!hideImage && <div className="mx-3 hidden basis-1/3 md:block">{image}</div>}
+      {!hideImage && !isCompact && (
+        <div className="mx-3 hidden basis-1/3 md:block">{image}</div>
+      )}
 
-      <div className={cn("basis-full text-sm", hideImage || "md:basis-2/3")}>
+      <div
+        className={cn("basis-full text-sm", !hideImage && !isCompact && "md:basis-2/3")}
+      >
         <div className="flex flex-row">
           {!hideImage && (
-            <div className="relative block md:hidden md:basis-1/3">{image}</div>
+            <div
+              className={cn("relative block", !isCompact && "md:hidden md:basis-1/3")}
+            >
+              {image}
+            </div>
           )}
 
-          <div className="relative flex min-w-0 basis-full flex-col pl-5 md:pl-0">
+          <div
+            className={cn(
+              "relative flex min-w-0 basis-full flex-col pl-5",
+              !isCompact && "md:pl-0",
+            )}
+          >
             {imageExtra && <div className="flex flex-row">{imageExtra}</div>}
             {showHeader && (
               <div className="flex items-start justify-between gap-2">
@@ -551,8 +609,15 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
                 </div>
               </div>
             )}
+            {showGearDetails && (
+              <GearKind
+                item={gear.item}
+                level={gear.owned.level}
+                hideKind={hideTitle}
+              />
+            )}
             {props.notice && <div className="my-1">{props.notice}</div>}
-            {!hideDetails && !hideDates && !playerView && (
+            {!hideDetails && !hideDates && !playerView && !gear && (
               <div className="flex flex-row flex-wrap gap-2">
                 {item.createdAt && (
                   <div>
@@ -586,10 +651,14 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
             )}
 
             {showHeader && <hr className="py-1" />}
-            {!hideDetails && "description" in item && item.description && (
-              <div data-reading-text>{parseHtml(item.description)}</div>
-            )}
             {!hideDetails &&
+              !showGearDetails &&
+              "description" in item &&
+              item.description && (
+                <div data-reading-text>{parseHtml(item.description)}</div>
+              )}
+            {!hideDetails &&
+              !gear &&
               "itemType" in item &&
               item.itemType === "CRYSTAL" &&
               "crystalTargetTypes" in item &&
@@ -620,7 +689,34 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
               showHidden={!!role && canChangeContent(role)}
             />
           )}
-          {!hideData && !isNonCombatItem && (
+          {showGearDetails && (
+            <div className="flex flex-col gap-[12px] py-2">
+              {!isCompact && !gear.isInBattle && (
+                <GearNotes
+                  item={gear.item}
+                  shopRyoPrice={shopRyoPrice}
+                  isStaff={!!role && canChangeContent(role)}
+                  showsShopEnd={!hideDetails && !hideDates && !playerView}
+                  showsHidden={!playerView}
+                  farmYieldItemName={farmYieldItemName}
+                  farmExtractSeedItemName={farmExtractSeedItemName}
+                  evolutions={evolutionsData?.map(({ name }) => name) ?? []}
+                />
+              )}
+              <ItemDetails
+                item={{
+                  ...gear.item,
+                  // The notes above show the price, with the player's discount.
+                  inShop: false,
+                  description: hideDetails ? "" : gear.item.description,
+                }}
+                owned={gear.owned}
+                isCompact={isCompact || gear.isInBattle}
+                hasFluidColumns
+              />
+            </div>
+          )}
+          {!hideData && !isNonCombatItem && !gear && (
             <div className="my-2 grid grid-cols-2 rounded-lg bg-poppopover p-2 text-xs md:text-base">
               {"bloodline" in item && item.bloodline !== null && (
                 <p className="col-span-2">
@@ -1134,7 +1230,7 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
           {"requiredSageRank" in item && (
             <RankRequirement label="Sage" rank={item.requiredSageRank} />
           )}
-          {"fortification" in item && item.fortification && (
+          {!gear && "fortification" in item && item.fortification && (
             <div className="my-2 rounded border p-2 text-sm">
               <b>Fortification</b>
               {Object.entries(item.fortification).map(([id, entry]) => (
@@ -1151,6 +1247,7 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
             </div>
           )}
           {!isNonCombatItem &&
+            !gear &&
             !hideEffects &&
             effects?.map((effect, i) => {
               // Get schema for parsing effect
@@ -1602,7 +1699,102 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
 
 export default ItemWithEffects;
 
-/** Shows furniture's home and shop metadata without equipment or battle statistics. */
+/**
+ * An item's rarity and kind in its rarity's colour, with the level its numbers are for. The
+ * level stays where the place around it already names the item.
+ */
+const GearKind = ({
+  item,
+  level,
+  hideKind = false,
+}: {
+  item: Item;
+  level: number | undefined;
+  hideKind?: boolean;
+}) => (
+  <p className="flex flex-wrap items-center gap-x-[8px] gap-y-[2px] pb-1 text-[1.083rem]/[1.31] empty:hidden">
+    {!hideKind && (
+      <span className={cn("font-bold", item.rarity && rarityTextClass[item.rarity])}>
+        {[item.rarity && rarityLabel[item.rarity], itemKindWord(item).toLowerCase()]
+          .filter(Boolean)
+          .join(" ")}
+      </span>
+    )}
+    {showsItemLevelBadge(item) && !isGoodsItem(item) && (
+      <span className="bg-muted text-foreground rounded-[6px] px-[7px] text-base/[1.75] font-bold whitespace-nowrap">
+        {level === undefined ? "Stats at level 1" : `Lv ${level}`}
+      </span>
+    )}
+  </p>
+);
+
+/** What `ItemDetails` leaves to its place: a good's use, prices, farm facts and later forms. */
+const GearNotes = ({
+  item,
+  shopRyoPrice,
+  isStaff,
+  showsShopEnd,
+  showsHidden,
+  farmYieldItemName,
+  farmExtractSeedItemName,
+  evolutions,
+}: {
+  item: Item;
+  shopRyoPrice?: number;
+  isStaff: boolean;
+  showsShopEnd: boolean;
+  showsHidden: boolean;
+  farmYieldItemName?: string;
+  farmExtractSeedItemName?: string;
+  evolutions: string[];
+}) => {
+  const use = goodUse(item, farmYieldItemName);
+  // An offer that has ended, or never was in the shop, does not "leave" it.
+  const isOffered = item.inShop && isItemAvailableInStore(item.expireFromStoreAt);
+  return (
+    <div className="flex flex-col gap-[4px] text-[1.042rem]/[1.36] empty:hidden">
+      {use && <p>{use}</p>}
+      {item.cost > 0 && (
+        <div>
+          <ShopRyoPrice cost={item.cost} price={shopRyoPrice} />
+        </div>
+      )}
+      {item.repsCost > 0 && (
+        <p>
+          <b>Shop Price:</b> {item.repsCost.toLocaleString()} reputation points
+        </p>
+      )}
+      {item.seichiSilverCost > 0 && (
+        <p>
+          <b>Shop Price:</b> {item.seichiSilverCost.toLocaleString()} seichi silver
+        </p>
+      )}
+      {showsShopEnd && isOffered && item.expireFromStoreAt && (
+        <p>
+          <b>Leaves the shop</b>: {item.expireFromStoreAt}
+        </p>
+      )}
+      <DetailRows
+        rows={farmDetailRows(item, farmExtractSeedItemName)}
+        hasFluidColumns
+      />
+      {isStaff && item.isFarmSeed && item.inShop && (
+        <p>⚠ Farm seed is also in the item shop (should be off)</p>
+      )}
+      {evolutions.length > 0 && (
+        <p>
+          <b>Evolves into</b>: {evolutions.join(", ")}
+        </p>
+      )}
+      {isStaff && showsHidden && item.hidden !== undefined && (
+        <p>
+          <b>Hidden</b>: {item.hidden ? "yes" : "no"}
+        </p>
+      )}
+    </div>
+  );
+};
+
 /** Highlighted rank a quest requires, unless it requires none. */
 const RankRequirement = ({ label, rank }: { label: string; rank: string | null }) =>
   rank && rank !== "NONE" ? (
@@ -1612,6 +1804,56 @@ const RankRequirement = ({ label, rank }: { label: string; rank: string | null }
       </p>
     </div>
   ) : null;
+
+/**
+ * An item with the state of the copy shown, for its details in plain words: a catalogue
+ * item, a carried one from `userItemDisplay`, or an item's action in battle. Undefined for
+ * any other content.
+ */
+const gearOf = (
+  entry: ItemWithEffectsProps["item"],
+): { item: Item; owned: Partial<OwnedState>; isInBattle: boolean } | undefined => {
+  if ("data" in entry && entry.data && "itemType" in entry.data) {
+    const action = entry as unknown as CombatAction & { data: BattleItem };
+    // An action lists the item's own effects first, then those of its imbuements.
+    const imbued = action.effects.slice(action.data.effects.length);
+    return {
+      // The action carries the art of the look the player chose.
+      item: { ...action.data, image: action.image, description: "" } as Item,
+      owned: {
+        level: action.level,
+        durability: action.durability,
+        fortification: action.fortification,
+        imbuements: battleImbuements(imbued),
+      },
+      isInBattle: true,
+    };
+  }
+  if (!("itemType" in entry) || "jutsuType" in entry) return undefined;
+  const { imbuements, fortification, curDurability, level, experience, ...item } =
+    entry as Extract<ItemWithEffectsProps["item"], { itemType: unknown }>;
+  return {
+    item: {
+      ...item,
+      // `userItemDisplay` has added the upgrades to the power; the details add them again.
+      effects: (item.effects ?? []).map((tag) => {
+        const upgrade = getFortifyProgress(fortification, tag).level;
+        return upgrade ? { ...tag, power: tag.power - upgrade } : tag;
+      }),
+    },
+    owned: {
+      level,
+      experience,
+      fortification,
+      durability: curDurability,
+      imbuements: imbuements?.map((crystal) => ({
+        craftingFinishedAt: null,
+        item: crystal,
+      })),
+    },
+    isInBattle: false,
+  };
+};
 
 /** Kessen stats of a card item in plain words; the full card face lives in the Card Hall. */
 const CardDetails = ({ item, showHidden }: { item: Item; showHidden: boolean }) => {
@@ -1748,6 +1990,7 @@ const EPIC_FLOOR_PACK_IDS = new Set<string>([
 /** The Card Hall opened on its Packs tab. */
 const KESSEN_PACKS_TAB_HREF = "/kessen?tab=packs";
 
+/** Shows furniture's home and shop metadata without equipment or battle statistics. */
 const FurnitureDetails = ({
   item,
   showHidden,

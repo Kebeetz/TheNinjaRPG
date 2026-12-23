@@ -114,8 +114,8 @@ describe("getImbueBlockedMessage", () => {
     expect(message).toContain(CRAFTING_REQUIRED_EXP.APPRENTICE.toLocaleString("en-US"));
   });
 
-  it("points at the Can be Imbued property when no owned item has it", () => {
-    expect(getImbueBlockedMessage("APPRENTICE", 0, 0, 2)).toContain("Can be Imbued");
+  it("points at the Max imbues detail when no owned item has it", () => {
+    expect(getImbueBlockedMessage("APPRENTICE", 0, 0, 2)).toContain("Max imbues");
   });
 
   it("reports the crystal cap ahead of missing crystals", () => {

@@ -1018,6 +1018,7 @@ export function TravelView({
                 item={{
                   ...useritem.item,
                   curDurability: useritem.durability,
+                  level: useritem.level,
                 }}
                 key={useritem.id}
                 showStatistic="item"

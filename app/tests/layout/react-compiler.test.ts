@@ -102,6 +102,8 @@ const targets = [
   ["layout/items/SlotPicker.tsx", ["SlotPicker"]],
   ["layout/items/ItemTile.tsx", ["ItemTile"]],
   ["layout/items/ItemRow.tsx", ["ItemRow", "ItemChanges", "ItemEffects"]],
+  ["layout/ItemWithEffects.tsx", ["ItemWithEffects"]],
+  ["layout/BattleUserTraits.tsx", ["BattleUserTraits"]],
   ["layout/items/ItemDetails.tsx", ["ItemHeading", "ItemDetails"]],
   ["layout/items/useWornComparison.ts", ["useWornComparison"]],
   ["layout/items/GearActions.tsx", ["GearActions"]],

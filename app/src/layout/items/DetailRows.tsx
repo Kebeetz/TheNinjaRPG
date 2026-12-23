@@ -1,8 +1,26 @@
-/** Labels with their values in two columns. */
-export function DetailRows({ rows }: { rows: { label: string; value: string }[] }) {
+import { cn } from "@/libs/shadui";
+
+/**
+ * Labels with their values in two columns; with `hasFluidColumns` in one where two would be
+ * too narrow to read.
+ */
+export function DetailRows({
+  rows,
+  hasFluidColumns = false,
+}: {
+  rows: { label: string; value: string }[];
+  hasFluidColumns?: boolean;
+}) {
   if (rows.length === 0) return null;
   return (
-    <dl className="grid grid-cols-2 gap-x-[16px] gap-y-[6px]">
+    <dl
+      className={cn(
+        "grid gap-x-[16px] gap-y-[6px]",
+        hasFluidColumns
+          ? "grid-cols-[repeat(auto-fit,minmax(min(100%,max(9rem,calc(50%-8px))),1fr))]"
+          : "grid-cols-2",
+      )}
+    >
       {rows.map((row, index) => (
         // Rows can repeat, such as two upgrades of one kind that are not in use.
         <div

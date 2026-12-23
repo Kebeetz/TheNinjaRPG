@@ -23,7 +23,11 @@ beforeEach(() => {
     bloodline: { getAllNames: names },
     sageMode: { getAllNames: names },
     skillTree: { getAllNames: names },
-    item: { getAllNames: names, getEvolutions: names },
+    item: {
+      getAllNames: names,
+      getEvolutions: names,
+      getUserItemsWithVariants: names,
+    },
     jutsu: { getEvolutions: names },
   });
   vi.spyOn(UserContext, "useUserDataSelector").mockImplementation(
@@ -121,7 +125,17 @@ it("shows instant timing per Jutsu effect and omits it for other content", () =>
       .map((label) => label.parentElement?.textContent?.replace(/\s+/g, " ")),
   ).toEqual(["Instant: Yes", "Instant: No"]);
   view.rerender(
-    <ItemWithEffects item={content({ itemType: "WEAPON", effects })} hideImage />,
+    <ItemWithEffects
+      item={content({
+        itemType: "WEAPON",
+        target: "OPPONENT",
+        method: "SINGLE",
+        battleUsageType: "BOTH",
+        slot: "HAND",
+        effects,
+      })}
+      hideImage
+    />,
   );
   expect(view.queryByText("Instant:")).toBeNull();
 });

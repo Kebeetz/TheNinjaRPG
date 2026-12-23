@@ -16,6 +16,10 @@ const item = (overrides: Record<string, unknown>) =>
     createdAt: new Date(),
     updatedAt: new Date(),
     itemType: "ARMOR",
+    target: "SELF",
+    method: "SINGLE",
+    slot: "CHEST",
+    battleUsageType: "BOTH",
     canBeImbued: false,
     maxImbueNumber: 1,
     ...overrides,
@@ -26,7 +30,11 @@ beforeEach(() => {
     bloodline: { getAllNames: names },
     sageMode: { getAllNames: names },
     skillTree: { getAllNames: names },
-    item: { getAllNames: names, getEvolutions: names },
+    item: {
+      getAllNames: names,
+      getEvolutions: names,
+      getUserItemsWithVariants: names,
+    },
     jutsu: { getEvolutions: names },
   });
   vi.spyOn(UserContext, "useUserDataSelector").mockImplementation(
@@ -44,8 +52,7 @@ describe("imbue details", () => {
     "hides the crystal cap on %s that cannot be imbued",
     (itemType) => {
       const view = render(<ItemWithEffects item={item({ itemType })} hideImage />);
-      expect(view.queryByText("Max Imbue Number")).toBeNull();
-      expect(view.queryByText("Can be Imbued")).toBeNull();
+      expect(view.queryByText("Max imbues")).toBeNull();
     },
   );
 
@@ -58,11 +65,8 @@ describe("imbue details", () => {
           hideImage
         />,
       );
-      expect(view.getByText("Max Imbue Number").parentElement?.textContent).toBe(
-        "Max Imbue Number: 2",
-      );
-      expect(view.getByText("Can be Imbued").parentElement?.textContent).toBe(
-        "Can be Imbued: yes",
+      expect(view.getByText("Max imbues").parentElement?.textContent).toBe(
+        "Max imbues2",
       );
     },
   );
@@ -74,7 +78,7 @@ describe("imbue details", () => {
         hideImage
       />,
     );
-    expect(view.getByText("Can Imbue:").parentElement?.textContent).toContain("ARMOR");
-    expect(view.queryByText("Max Imbue Number")).toBeNull();
+    expect(view.getByText("Can imbue").parentElement?.textContent).toContain("Armor");
+    expect(view.queryByText("Max imbues")).toBeNull();
   });
 });
