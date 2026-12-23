@@ -16,6 +16,8 @@ export function ItemArt({
   alt,
   rarity,
   isShaded = true,
+  edgeClass = rarity ? rarityFrameClass[rarity] : "border-border",
+  renditionWidth,
   className,
   children,
 }: {
@@ -24,6 +26,10 @@ export function ItemArt({
   rarity?: ItemRarity;
   /** Without labels on the art the shade can stay off. */
   isShaded?: boolean;
+  /** The edge's colour, where it marks something other than the rarity. */
+  edgeClass?: string;
+  /** Pixel width of the picture file, where the box is larger than the usual icon. */
+  renditionWidth?: number;
   className?: string;
   children?: React.ReactNode;
 }) {
@@ -35,7 +41,7 @@ export function ItemArt({
         // box is wider.
         <span
           className={cn(
-            "absolute inset-0 block [&_img]:rounded-none! [&>div:last-child]:right-auto! [&>div:last-child]:w-auto! [&>div:last-child]:rounded-none! [&>div:last-child]:[mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]",
+            "absolute inset-0 block [&_img]:rounded-none! [&>div]:max-h-none [&>div]:max-w-none [&>div:last-child]:right-auto! [&>div:last-child]:w-auto! [&>div:last-child]:rounded-none! [&>div:last-child]:[mask-image:linear-gradient(90deg,transparent,black_6%,black_94%,transparent)]",
             // Without a texture the art is in the flow, so the box centres it.
             !rarity && "bg-muted flex justify-center",
           )}
@@ -44,6 +50,7 @@ export function ItemArt({
             image={image}
             alt={alt}
             rarity={rarity}
+            renditionWidth={renditionWidth}
             className="h-full max-h-none w-full max-w-none"
             hideBorder
           />
@@ -58,7 +65,7 @@ export function ItemArt({
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-0 z-[1] rounded-[inherit] border-2",
-          rarity ? rarityFrameClass[rarity] : "border-border",
+          edgeClass,
           isShaded && "bg-linear-to-b from-transparent from-50% to-black/65",
         )}
       />
