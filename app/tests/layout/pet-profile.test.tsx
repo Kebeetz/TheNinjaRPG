@@ -32,8 +32,10 @@ import {
 } from "@/drizzle/constants";
 import * as SectorVillage from "@/hooks/useSectorVillage";
 import * as ContentBox from "@/layout/ContentBox";
+import * as ContentImage from "@/layout/ContentImage";
 import * as Image from "@/layout/Image";
 import * as ItemWithEffects from "@/layout/ItemWithEffects";
+import { rarityFrameClass } from "@/layout/items/ItemCard";
 import * as Link from "@/layout/Link";
 import { PetProfile } from "@/layout/PetProfile";
 import * as PetTasks from "@/layout/PetTasks";
@@ -105,6 +107,8 @@ let saveAi: ReturnType<typeof vi.fn>;
 let getPet: ReturnType<typeof vi.fn>;
 let getGenerationStatus: ReturnType<typeof vi.fn>;
 let getUser: ReturnType<typeof vi.fn>;
+let itemNames: ReturnType<typeof vi.fn>;
+let readInventory: ReturnType<typeof vi.fn>;
 let unlockSlot: ReturnType<typeof vi.fn>;
 let generate: ReturnType<typeof vi.fn>;
 let assign: ReturnType<typeof vi.fn>;
@@ -247,6 +251,11 @@ beforeEach(() => {
     recoveredPetRevision: 1,
   }));
   getPet = vi.fn(() => data);
+  itemNames = vi.fn(() => [
+    { id: "rice", name: "Rice", image: "/rice.webp" },
+    { id: "stew-item", name: "Stew", image: "/stew.webp" },
+  ]);
+  readInventory = vi.fn(() => []);
   getGenerationStatus = vi.fn(() => petGenerationStatus(data.pets));
   getUser = vi.fn(() => ({ userData: owner }));
   unlockSlot = vi.fn(() => ({ success: true, message: "Slot unlocked" }));
@@ -348,6 +357,8 @@ const advanceClock = async (milliseconds: number) => {
 const mount = (strictMode = false) => {
   const trpcClient = fakeTrpcClient(async (path, input) => {
     if (path === "profile.getUser") return getUser();
+    if (path === "item.getAllNames") return itemNames();
+    if (path === "item.getUserItems") return readInventory();
     if (path === "pets.getPet") {
       return getPet(input);
     }
@@ -2036,6 +2047,65 @@ it.each(["COMMON", "RARE", "EPIC", "LEGENDARY"] as const)(
     );
   },
 );
+
+it("shows a parcel for a meal whose picture is unknown", async () => {
+  itemNames.mockImplementation(() => []);
+  const view = mount();
+  await view.findAllByRole("button", { name: "Feed one meal" });
+  const picker = view.getByRole("combobox", { name: "Meal" });
+  expect(picker.textContent).toContain("Rice");
+  expect(picker.querySelector("svg.lucide-package")).toBeTruthy();
+  // The parcel keeps the edge of the meal's rarity.
+  expect(
+    picker.querySelector(
+      `.${rarityFrameClass[data.feedMeals[0]!.rarity].split(" ")[0]}`,
+    ),
+  ).toBeTruthy();
+  expect(picker.textContent).not.toContain("Creating");
+});
+
+it("shows meals with their art and count, and feeds the one that is chosen", async () => {
+  data.feedMeals = [
+    data.feedMeals[0]!,
+    {
+      id: "stew",
+      name: "Stew",
+      quantity: 3,
+      rarity: "RARE",
+      experience: PET_FEED_EXPERIENCE_BY_RARITY.RARE,
+    },
+  ];
+  const art = vi
+    .spyOn(ContentImage, "default")
+    .mockImplementation(({ image }) => <span data-image={image} />);
+  const view = mount();
+  await view.findAllByRole("button", { name: "Feed one meal" });
+  const picker = () => view.getByRole("combobox", { name: "Meal" });
+  expect(picker().textContent).toContain("Rice");
+  await waitFor(() =>
+    expect(picker().querySelector("[data-image='/rice.webp']")).toBeTruthy(),
+  );
+  fireEvent.click(picker());
+  const stew = await view.findByRole("option", { name: /Stew/ });
+  expect(stew.querySelector("[data-image='/stew.webp']")).toBeTruthy();
+  expect(stew.textContent).toContain("Rare");
+  expect(stew.textContent).toContain("×3");
+  fireEvent.click(stew);
+  await waitFor(() => expect(view.queryByRole("option")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(picker()));
+  expect(picker().textContent).toContain("Stew");
+  await confirmMeal(view);
+  await waitFor(() =>
+    expect(feed).toHaveBeenCalledWith({
+      petId: "companion",
+      userItemId: "stew",
+      expectedQuantity: 3,
+    }),
+  );
+  expect(art).toHaveBeenCalled();
+  // Reading the inventory merges finished meals, which would change the stacks on offer.
+  expect(readInventory).not.toHaveBeenCalled();
+});
 
 it.each([false, true])(
   "shows the feeding cadence with combat enabled %s and feeds using the displayed inventory snapshot",

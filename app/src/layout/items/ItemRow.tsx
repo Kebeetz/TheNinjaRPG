@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { ItemRarity } from "@/drizzle/constants";
 import { type ArtBadgeProps, ArtBadges } from "@/layout/items/ArtBadges";
 import { CHOSEN } from "@/layout/items/controls";
-import { ItemArt, rarityLabel } from "@/layout/items/ItemCard";
+import { ItemArt, rarityFrameClass, rarityLabel } from "@/layout/items/ItemCard";
 import { StatTone } from "@/layout/items/StatTone";
 import type { ComparedStat, EffectRow } from "@/libs/itemStats";
 import { shortDifferences } from "@/libs/itemStats";
@@ -32,7 +32,9 @@ export function ItemRow({
       <ItemArt
         image={item.image}
         alt=""
-        rarity={item.rarity}
+        // Without a picture the art is a parcel, whose edge still shows the rarity.
+        rarity={item.image ? item.rarity : undefined}
+        edgeClass={item.rarity && rarityFrameClass[item.rarity]}
         className={cn("isolate h-[60px] w-[60px] rounded-[12px]", artClassName)}
       >
         <ArtBadges level={level} quantity={quantity} wear={wear} />

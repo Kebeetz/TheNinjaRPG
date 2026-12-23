@@ -52,6 +52,7 @@ import {
   PetSpawnPositions,
 } from "@/drizzle/constants";
 import { useInventoryCacheUpdate } from "@/hooks/useInventoryCacheUpdate";
+import { useItemArt } from "@/hooks/useItemArt";
 import { usePetCacheUpdate } from "@/hooks/usePetCacheUpdate";
 import { usePetGenerationPoll } from "@/hooks/usePetGenerationPoll";
 import { usePetMutationFeedback } from "@/hooks/usePetMutationFeedback";
@@ -67,6 +68,7 @@ import {
 } from "@/layout/FeedbackAlert";
 import Image from "@/layout/Image";
 import ItemWithEffects from "@/layout/ItemWithEffects";
+import { ItemSelect } from "@/layout/items/ItemSelect";
 import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
@@ -167,6 +169,9 @@ export function PetProfile() {
       refetchOnMount: "always",
     },
   );
+  // Meals come without item IDs. Reading the inventory for their art could merge finished
+  // meals into other stacks and leave the choices here out of date.
+  const mealArt = useItemArt(!!data?.feedMeals.length, "name");
   usePetGenerationPoll(
     generatingPetIds.length > 0 ||
       isEvolving ||
@@ -1259,23 +1264,24 @@ export function PetProfile() {
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-0 grow basis-48 space-y-2">
                   <Label htmlFor="pet-feed-meal">Meal</Label>
-                  <Select
+                  <ItemSelect
+                    id="pet-feed-meal"
+                    label="Meal"
                     value={selectedMeal?.id ?? ""}
-                    onValueChange={setSelectedMealId}
+                    placeholder="Choose a meal"
                     disabled={settingsDisabled || !data.canFeed}
-                  >
-                    <SelectTrigger id="pet-feed-meal">
-                      <SelectValue placeholder="Choose a meal" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {data.feedMeals.map((meal) => (
-                        <SelectItem key={meal.id} value={meal.id}>
-                          {meal.name} · {capitalizeFirstLetter(meal.rarity)} ·{" "}
-                          {formatStat(meal.experience)} XP · {meal.quantity} available
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    options={data.feedMeals.map((meal) => ({
+                      id: meal.id,
+                      item: {
+                        name: meal.name,
+                        image: mealArt.get(meal.name),
+                        rarity: meal.rarity,
+                      },
+                      quantity: meal.quantity,
+                      details: <span>{formatStat(meal.experience)} XP</span>,
+                    }))}
+                    onChange={setSelectedMealId}
+                  />
                 </div>
                 <Confirm
                   title={`Feed ${selectedMeal?.name ?? "a meal"} to ${pet.name}?`}
