@@ -1,17 +1,32 @@
 "use client";
 
 import {
+  Boxes,
+  Diamond,
+  FlaskConical,
+  Gem,
+  KeyRound,
+  Lamp,
   Landmark,
+  Layers,
+  LayoutGrid,
   type LucideIcon,
   Search,
+  Shapes,
+  Shield,
+  Shirt,
+  SlidersHorizontal,
+  Soup,
+  Swords,
   Timer,
   TrendingDown,
   TrendingUp,
   Trophy,
   UserSearch,
+  Wheat,
   XCircle,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type RouterInputs } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,9 +36,17 @@ import {
   AUCTION_BIDDER_LEVEL_MAX,
   AUCTION_BIDDER_LEVEL_MIN,
   type AuctionListingState,
+  ItemRarities,
+  type ItemRarity,
+  type ItemType,
+  ItemTypes,
 } from "@/drizzle/constants";
+import { useLocalStorage } from "@/hooks/localstorage";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import Countdown from "@/layout/Countdown";
+import { MAIN_ACTION } from "@/layout/items/controls";
+import { FilterChips } from "@/layout/items/FilterChips";
+import { FilterWindow } from "@/layout/items/FilterWindow";
 import { ItemTile } from "@/layout/items/ItemTile";
 import { rarityLabel } from "@/layout/items/rarity";
 import Loader from "@/layout/Loader";
@@ -57,6 +80,16 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
   const { timeDiff, data: userData } = useRequiredUserDataSelector((u) => ({
     userId: u.userId,
   }));
+
+  // The kind, rarities and order are remembered per player, on every tab.
+  const [storedFilters, setStoredFilters] = useLocalStorage<LotFilters>(
+    `auction:filters:${userData?.userId}`,
+    NO_FILTERS,
+  );
+  const filters = readLotFilters(storedFilters);
+  const { sort, itemType, rarities } = filters;
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
 
   // State
   const [minPrice, setMinPrice] = useState("");
@@ -97,6 +130,10 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
             onlyBidOn: undefined,
             listingType: browseTab,
           }),
+    itemType: itemType === "ALL" ? undefined : itemType,
+    rarities: rarities.length > 0 ? rarities : undefined,
+    // Ended lots have one order: the last to end first.
+    sort: selectedStatus === "ACTIVE" ? sort : undefined,
     status: selectedStatus,
     limit: 10,
   };
@@ -139,14 +176,46 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
   });
 
   // Flatten all pages data and filter out listings whose item no longer exists
-  // (can happen if item was deleted between query time and render time)
-  const allListings =
-    listings?.pages.flatMap((page) => page.data).filter((listing) => listing.item) ??
-    [];
+  // (can happen if item was deleted between query time and render time). A lot that moved
+  // to a later page while the pages loaded is shown once.
+  const allListings = [
+    ...new Map(
+      listings?.pages
+        .flatMap((page) => page.data)
+        .filter((listing) => listing.item)
+        .map((listing) => [listing.id, listing]),
+    ).values(),
+  ];
+
+  // The kind and rarities that are on, each with a way to take it off
+  const toggleRarity = (rarity: ItemRarity) =>
+    setStoredFilters({
+      ...filters,
+      rarities: rarities.includes(rarity)
+        ? rarities.filter((picked) => picked !== rarity)
+        : [...rarities, rarity],
+    });
+  const clearFilters = () =>
+    setStoredFilters({ ...filters, itemType: "ALL", rarities: [] });
+  const chips = [
+    ...LOT_KINDS.filter(({ value }) => value !== "ALL" && value === itemType).map(
+      ({ value, label }) => ({
+        key: value,
+        label,
+        onRemove: () => setStoredFilters({ ...filters, itemType: "ALL" }),
+      }),
+    ),
+    ...rarities.map((rarity) => ({
+      key: rarity,
+      label: rarityLabel[rarity],
+      onRemove: () => toggleRarity(rarity),
+    })),
+  ];
 
   // Only blame the filters for an empty result when one is actually set
   const hasFilters = Boolean(
-    debouncedSearchTerm.trim() ||
+    chips.length > 0 ||
+      debouncedSearchTerm.trim() ||
       debouncedSellerSearchTerm.trim() ||
       debouncedMinPrice ||
       debouncedMaxPrice,
@@ -222,6 +291,26 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
             </div>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-[8px] pt-3">
+          <Button
+            ref={filterButtonRef}
+            variant="outline"
+            aria-haspopup="dialog"
+            onClick={() => setIsFilterOpen(true)}
+            className={MAIN_ACTION}
+          >
+            <SlidersHorizontal className="h-[16px] w-[16px]" aria-hidden />
+            Filter and sort
+          </Button>
+          {/* The wrapper lets a long row of chips break instead of widening the page. */}
+          <div className="min-w-0">
+            <FilterChips
+              chips={chips}
+              onClear={clearFilters}
+              onTaken={() => filterButtonRef.current?.focus()}
+            />
+          </div>
+        </div>
       </div>
 
       <div className="@container pt-3" aria-busy={isLoading || isUpdatingFilters}>
@@ -239,19 +328,21 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
             <Landmark className="mb-3 h-12 w-12 text-muted-foreground opacity-60" />
             <p className="font-medium text-lg">{emptyHeadline}</p>
             <p className="mt-1 max-w-sm text-muted-foreground text-sm">
-              {browseTab === "MINE"
-                ? debouncedSellerSearchTerm.trim()
-                  ? "No listings match the seller search. Try clearing the seller filter."
-                  : "You have no listings in this status. Use the + button to create one, or switch status above."
-                : browseTab === "MY_BIDS"
+              {chips.length > 0
+                ? "Try another item type or rarity, or clear the filters."
+                : browseTab === "MINE"
                   ? debouncedSellerSearchTerm.trim()
-                    ? "No bids match the seller search. Try clearing the seller filter."
-                    : "You have no bids in this status. Open Auctions and place a bid to see it here."
-                  : debouncedSearchTerm.trim() || debouncedSellerSearchTerm.trim()
-                    ? "Try clearing the item or seller search, widening the price range, or switch to another tab."
-                    : hasFilters
-                      ? "Try widening the price range, or switch to another tab."
-                      : "Nothing is listed here in this status yet. Check another tab or come back later."}
+                    ? "No listings match the seller search. Try clearing the seller filter."
+                    : "You have no listings in this status. Use the + button to create one, or switch status above."
+                  : browseTab === "MY_BIDS"
+                    ? debouncedSellerSearchTerm.trim()
+                      ? "No bids match the seller search. Try clearing the seller filter."
+                      : "You have no bids in this status. Open Auctions and place a bid to see it here."
+                    : debouncedSearchTerm.trim() || debouncedSellerSearchTerm.trim()
+                      ? "Try clearing the item or seller search, widening the price range, or switch to another tab."
+                      : hasFilters
+                        ? "Try widening the price range, or switch to another tab."
+                        : "Nothing is listed here in this status yet. Check another tab or come back later."}
             </p>
           </div>
         ) : allListings.length > 0 ? (
@@ -301,13 +392,42 @@ export const AuctionListing: React.FC<AuctionListingProps> = ({
         )}
       </div>
 
+      {isFilterOpen && (
+        <FilterWindow
+          noun="lot"
+          sorts={selectedStatus === "ACTIVE" ? LOT_SORTS : []}
+          sort={sort}
+          onSort={(value) => setStoredFilters({ ...filters, sort: value })}
+          kinds={LOT_KINDS}
+          kind={itemType}
+          onKind={(value) => setStoredFilters({ ...filters, itemType: value })}
+          rarities={LOT_RARITIES}
+          pickedRarities={rarities}
+          onRarity={toggleRarity}
+          onClear={clearFilters}
+          // Known once the last page is in.
+          shownCount={
+            listings && !hasNextPage && !isUpdatingFilters && !isError
+              ? allListings.length
+              : undefined
+          }
+          onClose={() => setIsFilterOpen(false)}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            filterButtonRef.current?.focus();
+          }}
+        />
+      )}
+
       {selectedAuction && (
         <AuctionDetailsDialog
           key={selectedAuction}
           auctionId={selectedAuction}
           isOpen={showDialog}
           setIsOpen={setShowDialog}
-          search={search}
+          // A bid patches this search in place, which cannot move the lot to where its new
+          // price belongs; without the search every list is read again.
+          search={search.sort === "LOWEST_PRICE" ? undefined : search}
         />
       )}
     </div>
@@ -419,6 +539,20 @@ const AuctionLotCard: React.FC<AuctionLotCardProps> = ({
   );
 };
 
+/** The remembered choice, without anything this version of the game does not offer. */
+const readLotFilters = (stored: unknown): LotFilters => {
+  const saved = (stored ?? {}) as Partial<Record<keyof LotFilters, unknown>>;
+  const savedRarities = Array.isArray(saved.rarities) ? saved.rarities : [];
+  return {
+    sort: LOT_SORTS.find(({ value }) => value === saved.sort)?.value ?? NO_FILTERS.sort,
+    itemType:
+      LOT_KINDS.find(({ value }) => value === saved.itemType)?.value ??
+      NO_FILTERS.itemType,
+    // In one order, so the same picks are the same search.
+    rarities: ItemRarities.filter((rarity) => savedRarities.includes(rarity)),
+  };
+};
+
 /** "sword", "card pack"; cards by the set they belong to. */
 const lotKind = (item: AuctionListingRow["item"]) => {
   if (item.itemType === "CARD")
@@ -488,7 +622,49 @@ const BID_STANDINGS: Record<
   },
 };
 
+const LOT_SORTS: { value: LotFilters["sort"]; label: string }[] = [
+  { value: "NEWEST", label: "Newest" },
+  { value: "ENDING_SOON", label: "Ending soon" },
+  { value: "LOWEST_PRICE", label: "Lowest price" },
+  { value: "HIGHEST_LEVEL", label: "Highest level" },
+];
+
+/** Every item type, so a new one cannot be missing from the filter. */
+const ITEM_TYPES: Record<ItemType, { label: string; icon: LucideIcon }> = {
+  WEAPON: { label: "Weapons", icon: Swords },
+  CONSUMABLE: { label: "Consumables", icon: FlaskConical },
+  ARMOR: { label: "Armor", icon: Shield },
+  ACCESSORY: { label: "Accessories", icon: Gem },
+  MATERIAL: { label: "Materials", icon: Boxes },
+  COOKING: { label: "Cooking", icon: Wheat },
+  MEAL: { label: "Meals", icon: Soup },
+  KEYSTONE: { label: "Keystones", icon: KeyRound },
+  CRYSTAL: { label: "Crystals", icon: Diamond },
+  FURNITURE: { label: "Furniture", icon: Lamp },
+  COSMETIC: { label: "Cosmetics", icon: Shirt },
+  CARD: { label: "Cards", icon: Layers },
+  OTHER: { label: "Other", icon: Shapes },
+};
+
+const LOT_KINDS: { value: LotFilters["itemType"]; label: string; icon: LucideIcon }[] =
+  [
+    { value: "ALL", label: "All types", icon: LayoutGrid },
+    ...ItemTypes.map((value) => ({ value, ...ITEM_TYPES[value] })),
+  ];
+
+/** Every rarity; lots load page by page, so none has a count. */
+const LOT_RARITIES = ItemRarities.map((rarity) => ({ rarity }));
+
+const NO_FILTERS: LotFilters = { sort: "NEWEST", itemType: "ALL", rarities: [] };
+
 export type BrowseTab = "AUCTION" | "DIRECT" | "REQUEST" | "TRADE" | "MINE" | "MY_BIDS";
+
+/** What the filter window sets. */
+interface LotFilters {
+  sort: NonNullable<RouterInputs["auction"]["getAuctionListings"]["sort"]>;
+  itemType: ItemType | "ALL";
+  rarities: ItemRarity[];
+}
 
 interface AuctionListingProps {
   selectedStatus: AuctionListingState;

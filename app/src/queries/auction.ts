@@ -4,6 +4,7 @@
 
 import {
   and,
+  asc,
   desc,
   eq,
   gt,
@@ -19,7 +20,7 @@ import {
 } from "drizzle-orm";
 import { type AnyMySqlColumn, alias } from "drizzle-orm/mysql-core";
 import { nanoid } from "nanoid";
-import { RYO_CAP } from "@/drizzle/constants";
+import { ItemSlotTypes, ItemTypes, RYO_CAP } from "@/drizzle/constants";
 import {
   actionLog,
   auctionBid,
@@ -29,6 +30,7 @@ import {
   userItem,
   userItemImbuement,
 } from "@/drizzle/schema";
+import { showsItemLevelBadge } from "@/libs/item";
 import { getAuctionSellerPayout } from "@/libs/itemEconomy";
 import { nextSnapshotSql } from "@/queries/concurrency";
 import type { DrizzleClient } from "@/server/db";
@@ -140,7 +142,10 @@ export const selectAuctionListingForGetAuctionListings = (
     .from(auctionListing)
     .innerJoin(item, eq(auctionListing.itemId, item.id));
 
-/** Build the `auctionListing` listing for `getAuctionListings`, using predicates on `id`. */
+/**
+ * Build the `auctionListing` listing for `getAuctionListings`, using predicates on `id`.
+ * The rows come unordered; the caller puts them in the order of `listingIds`.
+ */
 export const listAuctionListingForGetAuctionListings = (
   client: Pick<DrizzleClient, "query">,
   listingIds: string[],
@@ -154,7 +159,6 @@ export const listAuctionListingForGetAuctionListings = (
         limit: 1,
       },
     },
-    orderBy: desc(auctionListing.expiresAt),
   });
 
 /** Build the `userItem` lookup for `createAuctionListing`, including predicates on `id`, `userId`, `quantity`. */
@@ -675,6 +679,7 @@ export const fetchAuctionListingIds = (
     applyUserListingPrivacy: boolean;
     userId: string;
     where: SQL | undefined;
+    sort: AuctionListingSort | undefined;
     limit: number;
     offset: number;
   },
@@ -692,9 +697,48 @@ export const fetchAuctionListingIds = (
   }
   return query
     .where(options.where)
-    .orderBy(desc(auctionListing.expiresAt))
+    .orderBy(...auctionListingOrder(client, options.sort))
     .limit(options.limit)
     .offset(options.offset);
+};
+
+/**
+ * The order of a listing search; without a sort, the latest end first. The ID settles ties,
+ * so pages neither repeat nor skip lots, and runs the way the sorted column does, so an
+ * index on that column can serve both.
+ */
+const auctionListingOrder = (
+  client: Pick<DrizzleClient, "select">,
+  sort: AuctionListingSort | undefined,
+) => {
+  switch (sort) {
+    case "NEWEST":
+      return [desc(auctionListing.createdAt), desc(auctionListing.id)];
+    case "ENDING_SOON":
+      return [asc(auctionListing.expiresAt), asc(auctionListing.id)];
+    case "LOWEST_PRICE":
+      return [asc(auctionListing.currentPrice), asc(auctionListing.id)];
+    case "HIGHEST_LEVEL":
+      // Only this order reads the copy, so the search itself goes without the join. Items
+      // whose level is never shown have none here either and come last.
+      return [
+        desc(
+          client
+            .select({ level: userItem.level })
+            .from(userItem)
+            .where(
+              and(
+                eq(userItem.id, auctionListing.userItemId),
+                inArray(item.itemType, LEVELLED_ITEM_TYPES),
+                inArray(item.slot, LEVELLED_ITEM_SLOTS),
+              ),
+            ),
+        ),
+        desc(auctionListing.id),
+      ];
+    default:
+      return [desc(auctionListing.expiresAt), desc(auctionListing.id)];
+  }
 };
 
 /** Build the `auctionListing` listing for `GET`, using predicates on `status` and `expiresAt`. */
@@ -720,3 +764,14 @@ const auctionCreditSql = (
   currencyType === "MONEY"
     ? sql`GREATEST(${column}, LEAST(${column} + ${amount}, ${RYO_CAP}))`
     : sql`${column} + ${amount}`;
+
+/** `showsItemLevelBadge` for SQL: the item types and slots whose level players see. */
+const LEVELLED_ITEM_TYPES = ItemTypes.filter((itemType) =>
+  showsItemLevelBadge({ itemType, slot: "HAND" }),
+);
+const LEVELLED_ITEM_SLOTS = ItemSlotTypes.filter((slot) =>
+  showsItemLevelBadge({ itemType: "WEAPON", slot }),
+);
+
+/** The orders a player can choose for a listing search. */
+type AuctionListingSort = "NEWEST" | "ENDING_SOON" | "LOWEST_PRICE" | "HIGHEST_LEVEL";
