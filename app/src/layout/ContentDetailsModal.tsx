@@ -49,7 +49,9 @@ const ItemDetails: React.FC<ModalProps> = (props) => {
       title="Item Details"
       label="item"
       query={query}
-      render={(item) => <ItemWithEffects item={item} showStatistic="item" />}
+      render={(item) => (
+        <ItemWithEffects item={item} showStatistic="item" showRawData />
+      )}
     />
   );
 };

@@ -52,7 +52,11 @@ beforeEach(() => {
     bloodline: { getAllNames: names },
     sageMode: { getAllNames: names },
     skillTree: { getAllNames: names },
-    item: { getAllNames: names, getEvolutions: evolutions },
+    item: {
+      getAllNames: names,
+      getEvolutions: evolutions,
+      getUserItemsWithVariants: names,
+    },
     jutsu: { getEvolutions: evolutions },
   });
   vi.spyOn(UserContext, "useUserDataSelector").mockImplementation(
@@ -132,7 +136,7 @@ it("shows the active cache display and distribution instead of inactive standard
       }
     />,
   );
-  expect(view.getByText("Chakra Pill Cache")).toBeTruthy();
-  expect(view.getByText("1 roll: 50%; 2 rolls: 50%")).toBeTruthy();
-  expect(view.queryByText("Reward Money")).toBeNull();
+  const effects = view.getByRole("list", { name: "Effects" }).textContent;
+  expect(effects).toContain("Chakra Pill Cache gives 1 draw at 50% and 2 draws at 50%");
+  expect(effects).not.toContain("17 ryo");
 });

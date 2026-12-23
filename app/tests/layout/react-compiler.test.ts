@@ -99,6 +99,8 @@ const targets = [
   ["layout/items/ItemsToolbar.tsx", ["ItemsToolbar"]],
   ["layout/items/ItemTile.tsx", ["ItemTile"]],
   ["layout/items/ItemRow.tsx", ["ItemRow", "ItemChanges", "ItemEffects"]],
+  ["layout/ItemWithEffects.tsx", ["ItemWithEffects"]],
+  ["layout/BattleUserTraits.tsx", ["BattleUserTraits"]],
   ["layout/items/ItemDetails.tsx", ["ItemHeading", "ItemDetails"]],
   ["layout/items/useWornComparison.ts", ["useWornComparison"]],
   ["layout/items/FilterWindow.tsx", ["FilterWindow"]],

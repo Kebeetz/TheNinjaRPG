@@ -107,12 +107,16 @@ export function ItemHeading({
  * one copy's level, wear, upgrades and imbuements. With `isCompared` it first shows the
  * item's stats beside those of the gear the player wears in its place. Furniture, cards and
  * card packs have no battle effects, so theirs are left out. What a seed, crop or
- * fertilizer does on the farm is not part of it and stands beside it.
+ * fertilizer does on the farm is not part of it and stands beside it. `isCompact` keeps to
+ * effects, upgrades and how the item is used in battle, for small popovers there.
+ * `hasFluidColumns` lists the details in one column where two would be too narrow to read.
  */
 export function ItemDetails({
   item,
   owned,
   isCompared = false,
+  isCompact = false,
+  hasFluidColumns = false,
 }: {
   item: DetailedItem &
     ComparableUserItem["item"] & {
@@ -123,6 +127,8 @@ export function ItemDetails({
   /** One physical copy's own state, such as an auction lot's. */
   owned?: Partial<OwnedState>;
   isCompared?: boolean;
+  isCompact?: boolean;
+  hasFluidColumns?: boolean;
 }) {
   const userItem = asUserItem(item, owned);
   const { comparison, slots, pick } = useWornComparison(userItem, isCompared);
@@ -151,7 +157,7 @@ export function ItemDetails({
         skill: skills?.find(({ id }) => id === item.requiredSkillId)?.name,
       },
       userItem.level,
-    ),
+    ).filter(({ label }) => !isCompact || BATTLE_ROWS.includes(label)),
     ...fortificationRows(userItem),
   ];
   return (
@@ -192,7 +198,14 @@ export function ItemDetails({
         </section>
       ))}
       <section aria-label="Details" className="flex flex-col gap-[6px]">
-        <dl className="grid grid-cols-2 gap-x-[16px] gap-y-[6px]">
+        <dl
+          className={cn(
+            "grid gap-x-[16px] gap-y-[6px]",
+            hasFluidColumns
+              ? "grid-cols-[repeat(auto-fit,minmax(min(100%,max(9rem,calc(50%-8px))),1fr))]"
+              : "grid-cols-2",
+          )}
+        >
           {details.map((row, index) => (
             // Two upgrades that are not in use can carry the same name.
             <div
@@ -208,7 +221,7 @@ export function ItemDetails({
           <Durability current={userItem.durability} max={item.maxDurability} />
         )}
       </section>
-      {item.description && (
+      {!isCompact && item.description && (
         <div
           data-reading-text
           className="border-input text-muted-foreground border-t pt-[10px] text-[1.083rem] leading-snug"
@@ -369,3 +382,15 @@ function Durability({ current, max }: { current: number; max: number }) {
     </div>
   );
 }
+
+/** The details that matter while choosing an action. */
+const BATTLE_ROWS = [
+  "Target",
+  "Method",
+  "Range",
+  "Cooldown",
+  "Chakra cost",
+  "Stamina cost",
+  "Health cost",
+  "Action cost",
+];

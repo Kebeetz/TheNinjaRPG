@@ -536,6 +536,15 @@ export const userItemDisplay = <T, I>(
 });
 
 /**
+ * The imbuements of an item in battle, where only their effects are known and not which
+ * crystals they come from, in the shape of a carried item's.
+ */
+export const battleImbuements = (effects: ZodAllTags[]) =>
+  effects.length > 0
+    ? [{ craftingFinishedAt: null, item: { name: "crystals", effects } }]
+    : [];
+
+/**
  * Resolve a user item's active variant into a display-ready item: returns the base
  * item with image/name/description overridden by the active variant when one is
  * selected (and the variant defines that field), falling back to the base item.

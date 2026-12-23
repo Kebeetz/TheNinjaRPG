@@ -14,6 +14,9 @@ import {
 } from "../setup/combat";
 import { mockUserContextValue } from "../setup/userContext";
 
+/** How the weapon is used, which the shared fixture leaves out. */
+const usage = { battleUsageType: "BOTH", slot: "HAND", method: "SINGLE" };
+
 const names = { useQuery: () => ({ data: [] }) };
 
 beforeEach(() => {
@@ -21,7 +24,11 @@ beforeEach(() => {
     bloodline: { getAllNames: names },
     sageMode: { getAllNames: names },
     skillTree: { getAllNames: names },
-    item: { getAllNames: names, getEvolutions: names },
+    item: {
+      getAllNames: names,
+      getEvolutions: names,
+      getUserItemsWithVariants: names,
+    },
     jutsu: { getEvolutions: names },
   });
   mockUserContextValue({ data: { role: "USER" } });
@@ -35,12 +42,13 @@ afterEach(() => {
 it.each([0, 1, 5])(
   "shows a weapon's effective power in its combat preview at Fortify +%s",
   (level) => {
+    // Chances are shown up to 100%, so the base leaves room for the upgrades.
     const effect = FinalStandTag.parse({
-      power: 100,
+      power: 50,
       fortifyId: "finalstand",
       fortifyEnabled: true,
     });
-    const battle = makeBattleWithWeapon({ item: { effects: [effect] } });
+    const battle = makeBattleWithWeapon({ item: { ...usage, effects: [effect] } });
     const owned = makeBattleUserItem({
       fortification: level
         ? { finalstand: { type: "finalstand", level, failures: 0 } }
@@ -49,17 +57,18 @@ it.each([0, 1, 5])(
     const action: CombatAction = userItemToAction(owned, makeUser(), battle);
     const view = render(<ItemWithEffects item={action as unknown as Item} hideImage />);
 
-    expect(view.container.textContent).not.toContain("PLEASE REPORT!");
-    expect(view.getByText("Effect Power:").parentElement?.textContent).toBe(
-      `Effect Power: ${100 + level}`,
+    expect(view.getByRole("list", { name: "Effects" }).textContent).toContain(
+      `Final stand ${50 + level}%`,
     );
     if (level) {
-      expect(view.getByText(`finalstand: Fortify +${level}`)).toBeTruthy();
+      expect(view.getByText("Fortified final stand").nextSibling?.textContent).toBe(
+        `+${level}`,
+      );
     } else {
-      expect(view.queryByText("Fortification")).toBeNull();
+      expect(view.queryByText(/^Fortified/)).toBeNull();
     }
-    expect(action.effects[0]?.power).toBe(100 + level);
-    expect(effect.power).toBe(100);
+    expect(action.effects[0]?.power).toBe(50 + level);
+    expect(effect.power).toBe(50);
   },
 );
 
@@ -75,7 +84,7 @@ it.each([false, true])(
       fortification: { elemental: { type: "elementaldamage", level: 1, failures: 0 } },
     });
     const user = makeUser({ items: [owned], rank: "JONIN" });
-    const catalog = makeBattleWithWeapon({ item: { effects: [effect] } });
+    const catalog = makeBattleWithWeapon({ item: { ...usage, effects: [effect] } });
     const battle = makeCompleteBattle({
       usersState: [user],
       extraState: { items: catalog.extraState.items },
@@ -86,8 +95,8 @@ it.each([false, true])(
     expect(action.effects[0]?.type).toBe(replaced ? "heal" : "damage");
     expect(action.effects[0]?.power).toBe(replaced ? 100 : 101);
     const view = render(<ItemWithEffects item={action as unknown as Item} hideImage />);
-    expect(
-      view.getByText(`elementaldamage: Fortify +1${replaced ? " (dormant)" : ""}`),
-    ).toBeTruthy();
+    expect(view.getByText("Fortified elemental damage").nextSibling?.textContent).toBe(
+      replaced ? "+1, not in use" : "+1",
+    );
   },
 );

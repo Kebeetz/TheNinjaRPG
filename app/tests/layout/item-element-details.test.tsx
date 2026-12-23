@@ -16,6 +16,10 @@ const weapon = (effects: unknown[]) =>
     createdAt: new Date(),
     updatedAt: new Date(),
     itemType: "WEAPON",
+    target: "OPPONENT",
+    method: "SINGLE",
+    slot: "HAND",
+    battleUsageType: "BOTH",
     canBeImbued: false,
     maxImbueNumber: 1,
   }) as unknown as ItemWithEffectsProps["item"];
@@ -32,7 +36,11 @@ beforeEach(() => {
     bloodline: { getAllNames: names },
     sageMode: { getAllNames: names },
     skillTree: { getAllNames: names },
-    item: { getAllNames: names, getEvolutions: names },
+    item: {
+      getAllNames: names,
+      getEvolutions: names,
+      getUserItemsWithVariants: names,
+    },
     jutsu: { getEvolutions: names },
   });
 });
@@ -48,8 +56,8 @@ describe("elemental damage details", () => {
     const view = render(
       <ItemWithEffects item={weapon([{ type: "elementaldamage" }])} hideImage />,
     );
-    expect(view.getByText("Element:").parentElement?.textContent).toBe(
-      "Element: Primary damage element (yours: Water)",
+    expect(view.getByRole("list", { name: "Effects" }).textContent).toContain(
+      "Yours is Water",
     );
   });
 
@@ -58,8 +66,8 @@ describe("elemental damage details", () => {
     const view = render(
       <ItemWithEffects item={weapon([{ type: "elementaldamage" }])} hideImage />,
     );
-    expect(view.getByText("Element:").parentElement?.textContent).toBe(
-      "Element: Primary damage element (yours: Earth)",
+    expect(view.getByRole("list", { name: "Effects" }).textContent).toContain(
+      "Yours is Earth",
     );
   });
 
@@ -68,12 +76,12 @@ describe("elemental damage details", () => {
     const view = render(
       <ItemWithEffects item={weapon([{ type: "elementaldamage" }])} hideImage />,
     );
-    expect(view.getByText("Element:").parentElement?.textContent).toBe(
-      "Element: Primary damage element",
-    );
+    const effects = view.getByRole("list", { name: "Effects" }).textContent;
+    expect(effects).toContain("Elemental");
+    expect(effects).not.toContain("Yours is");
   });
 
-  it("keeps fixed-element damage on its element icons", () => {
+  it("names the element of fixed-element damage", () => {
     viewer({ role: "USER", preferredDamageElement: "Water" });
     const view = render(
       <ItemWithEffects
@@ -81,7 +89,8 @@ describe("elemental damage details", () => {
         hideImage
       />,
     );
-    expect(view.queryByText("Element:")).toBeNull();
-    expect(view.getByText("Elements:")).toBeTruthy();
+    const effects = view.getByRole("list", { name: "Effects" }).textContent;
+    expect(effects).toMatch(/^Damage \d+ Fire/);
+    expect(effects).not.toContain("Yours is");
   });
 });

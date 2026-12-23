@@ -2,7 +2,8 @@ import { Dna, Gem } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import ItemWithEffects from "@/layout/ItemWithEffects";
 import type { BattleState, ReturnedUserState } from "@/libs/combat/types";
-import { getBloodline, getKeystoneItem } from "@/libs/combat/util";
+import { getBloodline, getItemCombatLevel, getKeystoneItem } from "@/libs/combat/util";
+import { battleImbuements, userItemDisplay } from "@/libs/item";
 import { cn } from "@/libs/shadui";
 
 /** A fighter's bloodline and keystone, each opening its effects. */
@@ -21,6 +22,11 @@ export const BattleUserTraits = ({
   const keystoneItem = battleUser.keystoneName
     ? getKeystoneItem(battle, battleUser.keystoneItemId)
     : undefined;
+  // Only the player's own fighters bring their items, so others show the plain keystone.
+  const ownKeystone = battleUser.items?.find(
+    ({ itemId, equipped }) =>
+      itemId === battleUser.keystoneItemId && equipped === "KEYSTONE",
+  );
   if (!bloodline && !keystoneItem) return null;
   return (
     <div className={cn("flex flex-col items-start", className)}>
@@ -47,7 +53,22 @@ export const BattleUserTraits = ({
           </PopoverTrigger>
           <PopoverContent className="w-[320px]">
             <div className="p-4">
-              <ItemWithEffects item={keystoneItem} key={keystoneItem.id} hideDetails />
+              <ItemWithEffects
+                item={
+                  ownKeystone
+                    ? userItemDisplay({
+                        ...ownKeystone,
+                        level: getItemCombatLevel(ownKeystone, battleUser),
+                        item: keystoneItem,
+                        imbuements: battleImbuements(
+                          ownKeystone.imbuementEffects ?? [],
+                        ),
+                      })
+                    : keystoneItem
+                }
+                key={keystoneItem.id}
+                isCompact
+              />
             </div>
           </PopoverContent>
         </Popover>
