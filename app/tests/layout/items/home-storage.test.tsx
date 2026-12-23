@@ -172,6 +172,8 @@ const renderWorkspace = ({
   carried = [pill, scroll],
   stored = [ore, herb],
   lastVisit = null as Date | null,
+  initialMode = undefined as "home" | undefined,
+  note = undefined as string | undefined,
 } = {}) => {
   // The Items page owns the place and opens the matching bag, as it does here.
   function Page(lists: {
@@ -186,6 +188,7 @@ const renderWorkspace = ({
         bagItems={lists.carried.filter((ui) => ui.equipped === "NONE")}
         bag={place === "home" ? "home:all" : "all"}
         lastVisit={lastVisit}
+        initialMode={initialMode}
         renderMenu={(mode) => <p>Menu in {mode}</p>}
         home={
           withHome
@@ -199,6 +202,7 @@ const renderWorkspace = ({
                 count: 2,
                 capacity: 15,
                 unreachableReason,
+                note,
                 blockReason,
                 planMove,
                 bagTabs: <p>Home bags</p>,
@@ -417,6 +421,22 @@ it("marks stacks received since the last visit as New in the backpack only", () 
 it("offers no home storage without a home", () => {
   renderWorkspace({ withHome: false });
   expect(screen.queryByRole("button", { name: "Home" })).toBeNull();
+});
+
+it("opens on home storage when asked to, with the way back to the gear", () => {
+  renderWorkspace({ initialMode: "home" });
+  expect(homeToggle().getAttribute("aria-pressed")).toBe("true");
+  expect(storage().getByRole("button", { name: /^Iron Ore/ })).toBeDefined();
+  expect(backpack().getByRole("button", { name: /^Chakra Pill/ })).toBeDefined();
+  expect(screen.getByText("Menu in home")).toBeDefined();
+  act(() => fireEvent.click(screen.getByRole("button", { name: "Gear" })));
+  expect(screen.queryByRole("region", { name: "Storage" })).toBeNull();
+});
+
+it("says in Storage where the pieces it leaves out are", () => {
+  renderWorkspace({ initialMode: "home", stored: [], note: "Furniture is elsewhere" });
+  expect(storage().getByText("Furniture is elsewhere")).toBeDefined();
+  expect(backpack().queryByText("Furniture is elsewhere")).toBeNull();
 });
 
 it("swaps home storage in for the character and keeps the backpack beside it", () => {

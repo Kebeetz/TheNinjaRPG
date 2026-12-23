@@ -21,7 +21,8 @@ interface MergeAllStacksButtonProps {
   variant?: "button" | "menu";
   /** Item types the merge would change, shown on the label when known. */
   count?: number;
-  onMerged?: () => void;
+  /** Names the action, also in its confirmation, where two places can merge side by side. */
+  label?: string;
 }
 
 /** Confirm stack consolidation and reconcile both inventory views, including partial failures. */
@@ -30,7 +31,7 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
   compact = false,
   variant = "button",
   count,
-  onMerged,
+  label = "Merge stacks",
 }) => {
   const { prepareUserUpdate, updateUser } = useRequiredUserInfo();
   const {
@@ -63,9 +64,6 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
         ),
         reconcileCardMoves(mergedTypes),
       ]);
-      if (data.success) {
-        onMerged?.();
-      }
     },
     onError: async (error) => {
       // Report the failure before recovery reads so slow requests cannot delay feedback.
@@ -80,8 +78,8 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
 
   return (
     <Confirm
-      title="Merge all stacks"
-      proceed_label="Merge all stacks"
+      title={label}
+      proceed_label={label}
       guardsSecondPress
       disabled={isPending}
       button={
@@ -97,11 +95,9 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
                 : "gap-1.5"
           }
           aria-label={
-            isPending
-              ? "Merging all stacks"
-              : `Merge all stacks${count ? ` (${count})` : ""}`
+            isPending ? "Merging stacks" : `${label}${count ? ` (${count})` : ""}`
           }
-          hoverText="Merge all stacks"
+          hoverText={label}
           disabled={isPending}
           aria-busy={isPending}
         >
@@ -109,7 +105,7 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
           <span className={compact ? "hidden sm:inline" : undefined}>
             {isPending
               ? "Merging..."
-              : `${compact ? "Merge" : "Merge stacks"}${count ? ` (${count})` : ""}`}
+              : `${compact ? "Merge" : label}${count ? ` (${count})` : ""}`}
           </span>
         </Button>
       }
@@ -120,8 +116,8 @@ export const MergeAllStacksButton: React.FC<MergeAllStacksButtonProps> = ({
     >
       <p>
         {storedAtHome
-          ? "Consolidate stackable items in your home storage (stored items, materials, and cooking) into the fewest possible stacks. Carried inventory is not affected. This cannot be automatically undone."
-          : "Consolidate stackable items in your carried inventory (backpack and equipped slots) into the fewest possible stacks. Home storage is not affected. This cannot be automatically undone."}
+          ? "Combine stackable items, materials and cooking ingredients in Storage into the fewest possible stacks. Your Backpack is not affected. This cannot be undone automatically."
+          : "Combine stackable items in your Backpack and equipped slots into the fewest possible stacks. Storage is not affected. This cannot be undone automatically."}
       </p>
     </Confirm>
   );

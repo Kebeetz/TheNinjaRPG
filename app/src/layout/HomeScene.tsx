@@ -633,7 +633,7 @@ export const HomeScene = ({
               : details.action === "sleep"
                 ? `${details.name}: ${sleepLabel}`
                 : details.action === "storage"
-                  ? `${details.name}: ${isGuest ? "Home storage is in your own village" : "Open home storage"}`
+                  ? `${details.name}: ${isGuest ? "Storage is in your own village" : "Open storage"}`
                   : details.action === "kitchen"
                     ? `${details.name}: Open kitchen`
                     : details.action === "farm"
@@ -1217,7 +1217,7 @@ const HomeActions = ({
       className="h-11 px-2"
     >
       <Package className="mr-2 h-4 w-4" aria-hidden />
-      Home storage
+      Storage
     </Button>
     <Button onClick={(event) => onKitchen(event.currentTarget)} className="h-11 px-2">
       <ChefHat className="mr-2 h-4 w-4" aria-hidden />

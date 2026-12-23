@@ -134,9 +134,13 @@ const essentialHome: NonNullable<RouterOutputs["home"]["getUserHome"]> = {
   layout: [...layout],
 };
 
+/** A furniture tile by its name, apart from the piece's controls in the scene. */
+const tileOf = (name: string) => new RegExp(`${name}\\s*Common`);
+
 const emptyPetCollection = { pets: [], activePetId: null };
 let searchParams: URLSearchParams;
 let replaceRoute: ReturnType<typeof vi.fn>;
+let pushRoute: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   installBrowserGlobals({ animationFrame: true });
@@ -146,7 +150,11 @@ beforeEach(() => {
   });
   // The page is under test, not its one-time intro banner and its profile mutation.
   vi.spyOn(SystemIntroBanner, "SystemIntroBanner").mockImplementation(() => null);
-  vi.spyOn(navigation, "useRouter").mockReturnValue({ replace: replaceRoute } as never);
+  pushRoute = vi.fn();
+  vi.spyOn(navigation, "useRouter").mockReturnValue({
+    replace: replaceRoute,
+    push: pushRoute,
+  } as never);
   vi.spyOn(navigation, "useSearchParams").mockImplementation(
     () => searchParams as never,
   );
@@ -155,6 +163,10 @@ beforeEach(() => {
     home: testApi.home,
     item: testApi.item,
     pets: testApi.pets,
+    bloodline: testApi.bloodline,
+    sageMode: testApi.sageMode,
+    jutsu: testApi.jutsu,
+    skillTree: testApi.skillTree,
     useUtils: testApi.useUtils,
   });
   vi.spyOn(UserContext, "useRequireInVillage").mockReturnValue({
@@ -206,7 +218,7 @@ afterEach(async () => {
 });
 
 for (const hasCachedInventory of [false, true]) {
-  it(`refreshes home storage after ${hasCachedInventory ? "cached" : "initial"} parallel inventory reads miss newly granted furniture`, async () => {
+  it(`refreshes furniture after ${hasCachedInventory ? "cached" : "initial"} parallel inventory reads miss newly granted furniture`, async () => {
     const { promise: homeReady, resolve: finishHome } = deferred<void>();
     const { promise: inventoryReady, resolve: finishInventory } = deferred<void>();
     let homeQueries = 0;
@@ -275,29 +287,17 @@ for (const hasCachedInventory of [false, true]) {
         finishHome();
         await homeReady;
       });
-      const storage = await view.findByRole("button", {
-        name: "Storage Box: Open home storage",
-      });
-      fireEvent.click(storage);
       await waitFor(() => expect(itemQueries).toBe(2));
-      const dialog = within(view.getByRole("dialog"));
-      expect(dialog.getByText("Loading item storage data")).toBeTruthy();
-      expect(
-        dialog.queryByText("You don't have any items stored in your home."),
-      ).toBeNull();
-      expect(dialog.queryByRole("button", { name: "Merge all stacks" })).toBeNull();
+      expect(view.getByText("Loading your furniture")).toBeTruthy();
+      expect(view.queryByRole("list", { name: "Furniture" })).toBeNull();
       await act(async () => {
         finishInventory();
         await inventoryReady;
       });
-      expect(await dialog.findByRole("tab", { name: "Furniture (3)" })).toBeTruthy();
-      await act(async () => {
-        fireEvent.mouseDown(dialog.getByRole("tab", { name: "Furniture (3)" }), {
-          button: 0,
-        });
-      });
+      const list = within(await view.findByRole("list", { name: "Furniture" }));
       for (const piece of basics)
-        expect(dialog.getAllByAltText(piece.name).length).toBeGreaterThan(0);
+        expect(list.getByRole("button", { name: tileOf(piece.name) })).toBeTruthy();
+      expect(view.getByText("3 in storage")).toBeTruthy();
       await act(async () => {
         finishPregrantRead();
         await pregrantRead;
@@ -318,7 +318,7 @@ for (const hasCachedInventory of [false, true]) {
 
 for (const hasMissingInventory of [false, true]) {
   it(hasMissingInventory
-    ? "stops refreshing unchanged missing furniture IDs and lets storage Retry recover"
+    ? "stops refreshing unchanged missing furniture IDs and lets the player try again"
     : "keeps complete home inventory at one parallel read", async () => {
     let itemQueries = 0;
     let homeQueries = 0;
@@ -363,17 +363,13 @@ for (const hasMissingInventory of [false, true]) {
           <HomePage />
         </TrpcTestProviders>,
       );
-      fireEvent.click(
-        await view.findByRole("button", { name: "Storage Box: Open home storage" }),
-      );
-      const dialog = within(view.getByRole("dialog"));
       if (hasMissingInventory) {
-        expect((await dialog.findByRole("alert")).textContent).toContain(
-          "Unable to load home storage.",
+        expect((await view.findByRole("alert")).textContent).toContain(
+          "Unable to load your furniture.",
         );
-        expect(dialog.queryByRole("tab", { name: /Stored Items/ })).toBeNull();
+        expect(view.queryByRole("list", { name: "Furniture" })).toBeNull();
       } else {
-        expect(await dialog.findByRole("tab", { name: "Furniture (3)" })).toBeTruthy();
+        expect(await view.findByText("3 in storage")).toBeTruthy();
       }
       // New result objects and furniture ordering must not restart the same missing-ID refresh.
       await act(async () => {
@@ -386,8 +382,8 @@ for (const hasMissingInventory of [false, true]) {
       expect(itemQueries).toBe(hasMissingInventory ? 2 : 1);
       expect(homeQueries).toBe(1);
       if (hasMissingInventory) {
-        fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
-        expect(await dialog.findByRole("tab", { name: "Furniture (3)" })).toBeTruthy();
+        fireEvent.click(view.getByRole("button", { name: "Try again" }));
+        expect(await view.findByText("3 in storage")).toBeTruthy();
         expect(itemQueries).toBe(3);
         expect(homeQueries).toBe(2);
       }
@@ -397,70 +393,160 @@ for (const hasMissingInventory of [false, true]) {
   }, 20_000);
 }
 
-it("leaves carried cards out of the home inventory it offers to store", async () => {
-  const carried = (id: string, name: string, itemType: string) => ({
+it("lists only furniture, says where each piece is and moves one in or out", async () => {
+  const chair = { ...rug, id: "owned-chair", itemId: "chair", name: "Red Chair" };
+  const carried = (id: string, itemId: string, name: string, itemType: string) => ({
+    ...ownedItems[0]!,
     id,
-    itemId: `${id}-item`,
-    quantity: 1,
-    level: 1,
+    itemId,
     storedAtHome: false,
-    equipped: "NONE",
-    item: {
-      id: `${id}-item`,
-      name,
-      image: `/${id}.webp`,
-      itemType,
-      slot: "NONE",
-      rarity: "COMMON",
-      hidden: false,
-    },
+    item: { ...ownedItems[0]!.item, id: itemId, name, itemType },
   });
+  const chairRow = carried(chair.id, chair.itemId, "Chair", "FURNITURE");
   const inventory = [
     ...ownedItems,
-    carried("carried-scroll", "Travel Scroll", "CONSUMABLE"),
-    carried("carried-card", "Moonprowler", "CARD"),
-  ] as unknown as RouterOutputs["item"]["getUserItems"];
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-  });
-  const data: Record<string, unknown> = {
-    "home.getHomeRequests": [],
-    "home.getUserHome": essentialHome,
+    // The inventory names the base piece; the home knows the look chosen for it.
+    {
+      ...chairRow,
+      item: {
+        ...chairRow.item,
+        furnitureData: { action: "sleep", isFloor: false },
+        requiredLevel: 7,
+        canBeTraded: true,
+      },
+    },
+    carried("carried-scroll", "scroll", "Travel Scroll", "CONSUMABLE"),
+  ];
+  let isRefused = true;
+  const toggled: unknown[] = [];
+  const { view, queryClient } = mountHome({
+    "home.getUserHome": { ...essentialHome, furniture: [...basics, chair] },
     "item.getUserItems": inventory,
-    "home.getAvailableUpgrades": [],
-    "pets.getCollection": emptyPetCollection,
-  };
-  const trpcClient = testApi.createClient({
-    links: [
-      () =>
-        ({ op }) =>
-          observable((observer) => {
-            if (!(op.path in data)) throw new Error(`Unexpected procedure ${op.path}`);
-            observer.next({ result: { data: data[op.path] } });
-            observer.complete();
-          }),
-    ],
+    "home.toggleStoreItem": (input: unknown) => {
+      toggled.push(input);
+      return isRefused
+        ? { success: false, message: "Your home furniture storage is full" }
+        : {
+            success: true,
+            message: "Item stored in your home.",
+            storedAtHome: true,
+            movedUserItemIds: [chair.id],
+            inventoryChanges: [],
+          };
+    },
   });
   try {
-    const view = render(
-      <TrpcTestProviders client={trpcClient} queryClient={queryClient}>
-        <HomePage />
-      </TrpcTestProviders>,
-    );
-    fireEvent.click(
-      await view.findByRole("button", { name: "Storage Box: Open home storage" }),
-    );
-    const dialog = within(view.getByRole("dialog"));
-    const inventoryTab = await dialog.findByRole("tab", { name: "Inventory" });
+    const list = within(await view.findByRole("list", { name: "Furniture" }));
+    expect(view.getByText("3 in storage, 1 carried")).toBeTruthy();
+    expect(list.getAllByRole("listitem")).toHaveLength(4);
+    expect(list.queryByRole("button", { name: tileOf("Travel Scroll") })).toBeNull();
+    expect(list.getAllByText("Placed")).toHaveLength(3);
+    const tile = list.getByRole("button", { name: tileOf("Red Chair") });
+    expect(within(tile).getByText("Carried")).toBeTruthy();
+
+    fireEvent.click(tile);
+    const dialog = within(view.getByRole("dialog", { name: "Red Chair" }));
+    expect(dialog.getByText("In your backpack")).toBeTruthy();
+    // What the piece does and whether it can be traded show before it is moved.
+    const details = dialog.getByRole("region", { name: "Item details" });
+    expect(details.textContent).toContain("Home action: Sleep");
+    expect(details.textContent).toContain("Required Level: 7");
+    expect(details.textContent).toContain("Can be Traded: yes");
     await act(async () => {
-      fireEvent.mouseDown(inventoryTab, { button: 0 });
+      fireEvent.click(dialog.getByRole("button", { name: "Store" }));
     });
-    expect(dialog.getAllByAltText("Travel Scroll").length).toBeGreaterThan(0);
-    expect(dialog.queryAllByAltText("Moonprowler")).toHaveLength(0);
+    // A refusal keeps the piece open for another try.
+    await waitFor(() => expect(toast.showMutationToast).toHaveBeenCalled());
+    expect(view.getByRole("dialog", { name: "Red Chair" })).toBeTruthy();
+    isRefused = false;
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Store" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Store" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(toggled).toEqual([{ userItemId: chair.id }, { userItemId: chair.id }]);
+    expect(await view.findByText("4 in storage")).toBeTruthy();
+    const moved = view.getByRole("button", { name: tileOf("Red Chair") });
+    await waitFor(() => expect(document.activeElement).toBe(moved));
+
+    fireEvent.click(view.getByRole("button", { name: tileOf("Sleeping Mat") }));
+    const mat = within(view.getByRole("dialog", { name: "Sleeping Mat" }));
+    expect(mat.getByText("In storage, placed in a room")).toBeTruthy();
+    expect(mat.getByRole("button", { name: "Take out" })).toBeTruthy();
   } finally {
     queryClient.clear();
   }
 }, 20_000);
+
+it("says why a piece reserved in a trade cannot be stored", async () => {
+  const reserved = { ...ownedItems[0]!, storedAtHome: false, isInAuction: true };
+  const { view, queryClient } = mountHome({
+    "item.getUserItems": [reserved, ...ownedItems.slice(1)],
+  });
+  try {
+    fireEvent.click(await view.findByRole("button", { name: tileOf("Sleeping Mat") }));
+    const dialog = within(view.getByRole("dialog"));
+    expect(dialog.getByText("Reserved in an auction or trade offer")).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Store" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+  } finally {
+    queryClient.clear();
+  }
+}, 20_000);
+
+it("opens storage on the Items page from the scene and the actions", async () => {
+  const { view, queryClient } = mountHome();
+  try {
+    fireEvent.click(
+      await view.findByRole("button", { name: "Storage Box: Open storage" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Storage" }));
+    expect(pushRoute.mock.calls).toEqual([["/items?view=home"], ["/items?view=home"]]);
+    expect(view.queryByRole("dialog")).toBeNull();
+  } finally {
+    queryClient.clear();
+  }
+}, 20_000);
+
+it.each([true, false])(
+  "sends the storage deep link to the Items page once access is known (own village: %s)",
+  async (ownVillage) => {
+    searchParams = new URLSearchParams("panel=storage");
+    let access = false;
+    vi.spyOn(UserContext, "useRequireInVillage").mockImplementation(
+      () =>
+        ({
+          userData: {
+            homeType: "NONE",
+            status: "AWAKE",
+            money: 1000,
+            sector: ownVillage ? 1 : 2,
+            village: { sector: 1 },
+          },
+          access,
+          ownVillage,
+        }) as never,
+    );
+    const { queryClient, rerender } = mountHome();
+    try {
+      expect(replaceRoute).not.toHaveBeenCalled();
+      access = true;
+      rerender();
+      // Replacing keeps the link itself out of the history, so going back leaves storage.
+      await waitFor(() =>
+        expect(replaceRoute.mock.calls).toEqual([["/items?view=home"]]),
+      );
+      expect(pushRoute).not.toHaveBeenCalled();
+    } finally {
+      queryClient.clear();
+    }
+  },
+);
 
 it("links every owned companion image to its selected profile and identifies only the active pet", async () => {
   const collection = {
@@ -810,21 +896,11 @@ it("refreshes furniture storage after a downgrade stores a carried piece from a 
     );
     expect(itemQueries).toBe(2);
     fireEvent.click(management.getAllByRole("button", { name: "Close" })[0]!);
-    fireEvent.click(view.getByRole("button", { name: "Home storage" }));
-    const storage = within(view.getByRole("dialog"));
-    expect(storage.getByRole("tab", { name: "Furniture (4)" })).toBeTruthy();
-    await act(async () => {
-      fireEvent.mouseDown(storage.getByRole("tab", { name: "Furniture (4)" }), {
-        button: 0,
-      });
-    });
-    expect(storage.getAllByAltText(rug.name).length).toBeGreaterThan(0);
-    await act(async () => {
-      fireEvent.mouseDown(storage.getByRole("tab", { name: "Inventory" }), {
-        button: 0,
-      });
-    });
-    expect(storage.queryByAltText(rug.name)).toBeNull();
+    expect(await view.findByText("4 in storage")).toBeTruthy();
+    const list = within(view.getByRole("list", { name: "Furniture" }));
+    const tile = list.getByRole("button", { name: tileOf(rug.name) });
+    expect(within(tile).queryByText("Carried")).toBeNull();
+    expect(within(tile).queryByText("Placed")).toBeNull();
   } finally {
     queryClient.clear();
   }
@@ -920,8 +996,7 @@ it("refreshes furniture storage after placing a carried piece and waits for its 
         .getQueryData<RouterOutputs["item"]["getUserItems"]>(itemKey)!
         .find(({ id }) => id === rug.id)!.storedAtHome,
     ).toBe(true);
-    fireEvent.click(view.getByRole("button", { name: "Home storage" }));
-    expect(view.getByRole("tab", { name: "Furniture (4)" })).toBeDefined();
+    expect(view.getByText("4 in storage")).toBeDefined();
   } finally {
     finishInventory();
     queryClient.clear();
@@ -1260,32 +1335,6 @@ it("preserves a draft across a tier refresh and requires recovery before saving"
   }
 });
 
-it("opens home storage from the farm's owner deep link and consumes it", async () => {
-  searchParams = new URLSearchParams("panel=storage");
-  vi.spyOn(UserContext, "useRequireInVillage").mockImplementation(
-    () =>
-      ({
-        userData: {
-          homeType: "NONE",
-          status: "AWAKE",
-          money: 1000,
-          sector: 1,
-          village: { sector: 1 },
-        },
-        access: true,
-        ownVillage: true,
-      }) as never,
-  );
-  const { view, queryClient } = mountHome();
-  try {
-    const dialog = await view.findByRole("dialog");
-    expect(within(dialog).getByText("Armory · Home Storage")).toBeTruthy();
-    expect(replaceRoute).toHaveBeenCalledWith("/home", { scroll: false });
-  } finally {
-    queryClient.clear();
-  }
-});
-
 it("opens the kitchen from an accessible owner deep link or scene action and preserves navigation and focus", async () => {
   searchParams = new URLSearchParams("panel=kitchen&from=companion");
   let access = false;
@@ -1412,8 +1461,8 @@ it("opens the kitchen from an accessible owner deep link or scene action and pre
   }
 }, 20_000);
 
-/** Render the residence with its ordinary owner data for navigation regressions. */
-function mountHome() {
+/** Render the residence with its ordinary owner data, or with the given answers. */
+function mountHome(answers: Record<string, unknown> = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -1423,7 +1472,10 @@ function mountHome() {
         ({ op }) =>
           observable((observer) => {
             let data: unknown;
-            if (op.path === "pets.getCollection") data = emptyPetCollection;
+            if (op.path in answers) {
+              const answer = answers[op.path];
+              data = typeof answer === "function" ? answer(op.input) : answer;
+            } else if (op.path === "pets.getCollection") data = emptyPetCollection;
             else if (op.path === "home.getUserHome") data = essentialHome;
             else if (op.path === "item.getUserItems") data = ownedItems;
             else if (op.path === "home.getAvailableUpgrades") data = [];

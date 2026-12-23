@@ -65,9 +65,13 @@ beforeEach(() => {
   vi.spyOn(itemLoadout, "default").mockImplementation((() => (
     <p>Item loadout</p>
   )) as never);
-  vi.spyOn(mergeAll, "MergeAllStacksButton").mockImplementation(() => (
-    <button type="button">Merge stacks</button>
-  ));
+  vi.spyOn(mergeAll, "MergeAllStacksButton").mockImplementation(
+    ({ storedAtHome, label, count }) => (
+      <button type="button" data-stored={storedAtHome}>
+        {label ?? "Merge stacks"} {count}
+      </button>
+    ),
+  );
 });
 
 afterEach(async () => {
@@ -147,7 +151,7 @@ it("offers merge stacks under more actions while carried stacks can merge", () =
       userItems={[sword(100), kunai("kunai-1", 3), kunai("kunai-2", 4)]}
     />,
   );
-  expect(buttons(moreActions(), "Merge stacks")).toHaveLength(1);
+  expect(buttons(moreActions(), /^Merge stacks/)).toHaveLength(1);
   expect(buttons(moreActions(), "Unequip all")).toHaveLength(1);
 });
 
@@ -172,8 +176,8 @@ it("hides merge stacks while every stack is packed", () => {
       userItems={[sword(100), kunai("kunai-1", 10), kunai("kunai-2", 4)]}
     />,
   );
-  expect(buttons(moreActions(), "Merge stacks")).toHaveLength(0);
-  expect(buttons(screen, "Merge stacks")).toHaveLength(0);
+  expect(buttons(moreActions(), /^Merge stacks/)).toHaveLength(0);
+  expect(buttons(screen, /^Merge stacks/)).toHaveLength(0);
 });
 
 it("keeps only bag actions under ⋯ in Home", () => {
@@ -185,8 +189,54 @@ it("keeps only bag actions under ⋯ in Home", () => {
     />,
   );
   expect(buttons(moreActions(), "Unequip all")).toHaveLength(0);
-  expect(buttons(moreActions(), "Merge stacks")).toHaveLength(1);
+  expect(buttons(moreActions(), /^Merge stacks/)).toHaveLength(1);
   expect(buttons(moreActions(), /Buy an extra Gear bag slot/)).toHaveLength(1);
+});
+
+it("merges stored stacks apart from carried ones while Home's storage is in reach", () => {
+  const stored = (id: string, quantity: number) => ({
+    ...kunai(id, quantity),
+    storedAtHome: true,
+  });
+  const userItems = [
+    kunai("kunai-1", 3),
+    kunai("kunai-2", 4),
+    stored("stored-1", 2),
+    stored("stored-2", 5),
+  ];
+  const labels = () =>
+    buttons(moreActions(), /^Merge stacks/).map((button) => [
+      button.textContent,
+      button.dataset.stored,
+    ]);
+  const view = render(<ItemsMenu mode="home" canReachStorage userItems={userItems} />);
+  expect(labels()).toEqual([
+    ["Merge stacks in Storage 1", "true"],
+    ["Merge stacks in Backpack 1", "false"],
+  ]);
+  // Cards are never merged, wherever they are.
+  const storedCard = (id: string) => {
+    const row = stored(id, 1);
+    return { ...row, itemId: "card", item: { ...row.item, itemType: "CARD" as const } };
+  };
+  view.rerender(
+    <ItemsMenu
+      mode="home"
+      canReachStorage
+      userItems={[storedCard("card-1"), storedCard("card-2")]}
+    />,
+  );
+  expect(labels()).toEqual([]);
+  // Packed stored stacks have nothing to merge.
+  view.rerender(
+    <ItemsMenu mode="home" canReachStorage userItems={userItems.slice(0, 3)} />,
+  );
+  expect(labels()).toEqual([["Merge stacks in Backpack 1", "false"]]);
+  // Away from home, and with the character in view, only the backpack merges.
+  view.rerender(<ItemsMenu mode="home" userItems={userItems} />);
+  expect(labels()).toEqual([["Merge stacks 1", "false"]]);
+  view.rerender(<ItemsMenu mode="gear" canReachStorage userItems={userItems} />);
+  expect(labels()).toEqual([["Merge stacks 1", "false"]]);
 });
 
 it("has no ⋯ in Look, where nothing of it applies", () => {

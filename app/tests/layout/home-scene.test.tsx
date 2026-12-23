@@ -591,7 +591,7 @@ describe("Home scene", () => {
     expect(props.onSleep).toHaveBeenCalledTimes(1);
     fireEvent.click(
       within(view.getByRole("group", { name: "Home actions" })).getByRole("button", {
-        name: "Home storage",
+        name: "Storage",
       }),
     );
     expect(props.onStorage).toHaveBeenCalledTimes(1);
@@ -690,7 +690,7 @@ describe("Home scene", () => {
     const view = render(<HomeScene {...props} />);
     const scene = within(view.getByRole("group", { name: "Home scene" }));
     fireEvent.click(scene.getByRole("button", { name: "Bed: Go to sleep" }));
-    fireEvent.click(scene.getByRole("button", { name: "Armory: Open home storage" }));
+    fireEvent.click(scene.getByRole("button", { name: "Armory: Open storage" }));
     const kitchen = scene.getByRole("button", { name: "Kitchen: Open kitchen" });
     fireEvent.click(kitchen);
     expect(props.onSleep).toHaveBeenCalledTimes(1);
@@ -700,7 +700,7 @@ describe("Home scene", () => {
     expect(view.queryByRole("link")).toBeNull();
     expect(scene.getByRole("button", { name: "Garden: Open farm" })).toBeTruthy();
     const actions = within(view.getByRole("group", { name: "Home actions" }));
-    for (const name of ["Go to sleep", "Home storage", "Kitchen", "Farm"]) {
+    for (const name of ["Go to sleep", "Storage", "Kitchen", "Farm"]) {
       expect(
         actions.getByRole("button", { name }).classList.contains("bg-primary"),
       ).toBe(true);
@@ -735,9 +735,9 @@ describe("Home scene", () => {
   it("keeps storage and management unavailable in a guest residence", () => {
     const view = render(<HomeScene {...props} isGuest />);
     fireEvent.click(
-      view.getByRole("button", { name: "Armory: Home storage is in your own village" }),
+      view.getByRole("button", { name: "Armory: Storage is in your own village" }),
     );
-    fireEvent.click(view.getByRole("button", { name: "Home storage" }));
+    fireEvent.click(view.getByRole("button", { name: "Storage" }));
     expect(props.onStorage).not.toHaveBeenCalled();
     expect(view.queryByRole("button", { name: "Manage home" })).toBeNull();
     expect(view.getByRole("button", { name: "Go to sleep" })).toBeTruthy();
@@ -749,7 +749,7 @@ describe("Home scene", () => {
       view.getByAltText(`${HomeTypeDetails.NONE.name} interior and garden`),
     );
     const actions = within(view.getByRole("group", { name: "Home actions" }));
-    fireEvent.click(actions.getByRole("button", { name: "Home storage" }));
+    fireEvent.click(actions.getByRole("button", { name: "Storage" }));
     expect(props.onStorage).toHaveBeenCalledTimes(1);
     fireEvent.click(actions.getByRole("button", { name: "Farm" }));
     expect(props.onFarm).toHaveBeenCalledTimes(1);
@@ -758,14 +758,14 @@ describe("Home scene", () => {
 
   it("loads a new tier after artwork failure while keeping dialog triggers mounted", () => {
     const view = render(<HomeScene {...props} />);
-    const trigger = view.getByRole("button", { name: "Home storage" });
+    const trigger = view.getByRole("button", { name: "Storage" });
     fireEvent.error(
       view.getByAltText(`${HomeTypeDetails.NONE.name} interior and garden`),
     );
     view.rerender(<HomeScene {...props} homeType="PALACE" />);
     expect(view.getByRole("button", { name: "Zoom in" })).toBeTruthy();
     expect(view.queryByText(/Home artwork is unavailable/)).toBeNull();
-    expect(view.getByRole("button", { name: "Home storage" })).toBe(trigger);
+    expect(view.getByRole("button", { name: "Storage" })).toBe(trigger);
   });
 
   it("edits furniture without triggering its game action and cancels without saving", () => {
@@ -1312,7 +1312,7 @@ describe("Home scene", () => {
     );
     const actions = within(view.getByRole("group", { name: "Home actions" }));
     fireEvent.click(actions.getByRole("button", { name: "Go to sleep" }));
-    fireEvent.click(actions.getByRole("button", { name: "Home storage" }));
+    fireEvent.click(actions.getByRole("button", { name: "Storage" }));
     fireEvent.click(actions.getByRole("button", { name: "Farm" }));
     fireEvent.click(actions.getByRole("button", { name: "Kitchen" }));
     expect(props.onSleep).toHaveBeenCalledTimes(1);
