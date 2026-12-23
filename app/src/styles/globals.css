@@ -260,6 +260,19 @@
   }
 }
 
+/*
+  Text and line height in the pixels they have at the default Text Size setting, scaled with
+  it: `text-scaled-13/18`, `leading-scaled-18`. Register new ones in `cn` (libs/shadui.ts).
+*/
+@utility text-scaled-* {
+  font-size: calc(--value(number) * 1px * var(--font-scale, 1));
+  line-height: calc(--modifier(number) * 1px * var(--font-scale, 1));
+}
+
+@utility leading-scaled-* {
+  line-height: calc(--value(number) * 1px * var(--font-scale, 1));
+}
+
 @utility container {
   margin-inline: auto;
   @media (width >= --theme(--breakpoint-sm)) {
