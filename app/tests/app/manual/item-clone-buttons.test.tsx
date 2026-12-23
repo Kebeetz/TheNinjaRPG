@@ -5,7 +5,6 @@ import * as navigation from "next/navigation";
 import * as client from "@/app/_trpc/client";
 import ManualItems from "@/app/[shell]/manual/item/page";
 import * as ContentBox from "@/layout/ContentBox";
-import * as ItemFiltering from "@/layout/ItemFiltering";
 import { fakeTrpcClient, TrpcTestProviders, testApi } from "../../setup/trpc";
 import { mockUserContextValue } from "../../setup/userContext";
 
@@ -16,6 +15,9 @@ const item = (id: string, name: string) => ({
   id,
   name,
   description: "",
+  image: null,
+  rarity: "COMMON",
+  itemType: "WEAPON",
   hidden: false,
   effects: [],
   createdAt: now,
@@ -33,6 +35,7 @@ const respond = (path: string, input: unknown) => {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
   consoleErrors = [];
   const consoleError = console.error;
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
@@ -64,13 +67,6 @@ beforeEach(() => {
       </section>
     ),
   );
-  vi.spyOn(ItemFiltering, "default").mockImplementation(({ state }) => (
-    <input
-      aria-label="Item name"
-      value={state.name}
-      onChange={(event) => state.cf.setters.name(event.target.value)}
-    />
-  ));
   mockUserContextValue({ data: { role: "CODING-ADMIN" } });
 });
 
@@ -100,7 +96,7 @@ it("shows one clone button per item while staff search the item database", async
   // Each item keeps its single delete control alongside the clone button.
   expect(view.getAllByRole("button", { name: /^Delete / })).toHaveLength(3);
 
-  const search = view.getByRole("textbox", { name: "Item name" });
+  const search = view.getByRole("searchbox", { name: "Search items" });
   for (const value of ["F", "Fi", "Fire"]) {
     fireEvent.change(search, { target: { value } });
   }

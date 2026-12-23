@@ -2,7 +2,6 @@
 
 import { BarChartBig, MessageSquarePlus, SquarePen, Trash2 } from "lucide-react";
 import type React from "react";
-import { Fragment } from "react";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -129,7 +128,7 @@ export interface ItemWithEffectsProps {
     | "skillTree"
     | "sageMode";
   showStatistic?: "bloodline" | "item" | "jutsu" | "ai";
-  showCopy?: "quest" | "ai" | "item" | "jutsu";
+  showCopy?: "quest" | "ai" | "jutsu";
   hideTitle?: boolean;
   /** Turns the entry name into a link to its own page, so list views give search
    *  engines a crawlable path to each piece of content. */
@@ -141,8 +140,6 @@ export interface ItemWithEffectsProps {
   playerView?: boolean;
   hideData?: boolean;
   onDelete?: (id: string) => void;
-  /** Replaces the default delete confirmation, e.g. with one that checks who owns the item. */
-  deleteControl?: React.ReactNode;
   folderName?: string;
   /** Per-unit ryo price after the viewer's shop discounts; a lower price strikes through the list price. */
   shopRyoPrice?: number;
@@ -215,7 +212,7 @@ const AiCloneControl: React.FC<{ source: CloneSource }> = ({ source }) => {
 };
 
 /** Clone the confirmed item, refresh its listing, and open the saved copy's editor. */
-const ItemCloneControl: React.FC<{ source: CloneSource }> = ({ source }) => {
+export const ItemCloneControl: React.FC<{ source: CloneSource }> = ({ source }) => {
   const router = useNavigationRouter();
   const utils = api.useUtils();
   const { mutateAsync: cloneItem, isPending } = api.item.clone.useMutation();
@@ -301,7 +298,6 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
     playerView,
     hideData,
     onDelete,
-    deleteControl,
     folderName,
     shopRyoPrice,
   } = props;
@@ -475,6 +471,7 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
                     <Link
                       href={`/manual/${showStatistic}/statistics/${item.id}`}
                       className="mr-1"
+                      aria-label={`Statistics of ${item.name}`}
                     >
                       <BarChartBig className="h-6 w-6 hover:text-popover-foreground/50" />
                     </Link>
@@ -493,12 +490,6 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
                           source={{ id: item.id, name: item.name }}
                         />
                       )}
-                      {showCopy === "item" && (
-                        <ItemCloneControl
-                          key={`clone-${item.id}`}
-                          source={{ id: item.id, name: item.name }}
-                        />
-                      )}
                       {showCopy === "jutsu" && (
                         <JutsuCloneControl
                           key={`clone-${item.id}`}
@@ -511,11 +502,7 @@ const ItemWithEffects: React.FC<ItemWithEffectsProps> = (props) => {
                       >
                         <SquarePen className="h-6 w-6 hover:text-popover-foreground/50" />
                       </Link>
-                      {/* Callers key their delete control by the entry id; its own
-                          slot keeps that key from colliding with the clone control,
-                          which made React keep stale clone buttons on re-render. */}
-                      <Fragment key="delete">{deleteControl}</Fragment>
-                      {!deleteControl && onDelete && (
+                      {onDelete && (
                         <Confirm
                           title={`Delete ${item.name}?`}
                           triggerLabel={`Delete ${item.name}`}

@@ -45,6 +45,10 @@ interface MultiSelectProps {
     value: string;
     onChange: (value: string) => void;
   };
+  /** Classes for the field itself; `className` styles the list it opens. */
+  triggerClassName?: string;
+  /** Needed inside a dialog, whose scroll lock would otherwise hold the list too. */
+  modal?: boolean;
 }
 
 function MultiSelect({
@@ -61,6 +65,8 @@ function MultiSelect({
   disabled = false,
   isOrdered = false,
   compactSearch,
+  triggerClassName,
+  modal,
 }: MultiSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [newItemInput, setNewItemInput] = React.useState("");
@@ -107,6 +113,7 @@ function MultiSelect({
 
   return (
     <Popover
+      modal={modal}
       open={disabled ? false : open}
       onOpenChange={(nextOpen) => {
         if (!disabled) setOpen(nextOpen);
@@ -127,6 +134,7 @@ function MultiSelect({
             compactSearch && "h-9 flex-1 px-2 pointer-coarse:h-[44px]",
             isDirty ? "border-orange-300" : "border-input",
             disabled && "cursor-not-allowed opacity-50",
+            triggerClassName,
           )}
           onKeyDown={(e) => {
             if (disabled) return;
