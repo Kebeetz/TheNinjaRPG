@@ -112,6 +112,8 @@ const targets = [
   ["layout/shop/BloodlineOdds.tsx", ["BloodlineOdds"]],
   ["layout/shop/ShopItemCard.tsx", ["ShopItemCard"]],
   ["layout/shop/ShopPriceTag.tsx", ["ShopPriceTag"]],
+  ["screens/auctionhouse/Listings.tsx", ["AuctionListing", "AuctionLotCard"]],
+  ["screens/auctionhouse/ListingDetailsDialog.tsx", ["AuctionDetailsDialog"]],
   ["layout/travel/StealthControls.tsx", ["StealthControls"]],
   ["screens/travel/TravelView.tsx", ["TravelView", "TravelMapControls"]],
   ["screens/bank/BankScreen.tsx", ["BankScreen"]],

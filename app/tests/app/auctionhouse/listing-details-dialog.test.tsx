@@ -19,6 +19,7 @@ import * as client from "@/app/_trpc/client";
 import { auctionHouseLevelMessage } from "@/drizzle/constants";
 import * as AuctionBidCache from "@/hooks/useAuctionBidCacheUpdate";
 import * as ItemDetails from "@/layout/ItemWithEffects";
+import { formatAuctionPerUnitLine } from "@/screens/auctionhouse/format";
 import { AuctionDetailsDialog } from "@/screens/auctionhouse/ListingDetailsDialog";
 import {
   flushRadixFocus,
@@ -60,10 +61,53 @@ const listingFor = (overrides: object = {}) => ({
   ],
   seller: { userId: "seller", username: "Seller", avatar: "/seller.webp" },
   quantity: 4,
-  item: { name: "Ore", canStack: true },
-  userItem: { durability: 10, imbuements: [] },
+  item: ore,
+  userItem: { level: 1, experience: 0, durability: 0, imbuements: [] },
   ...overrides,
 });
+
+const ore = {
+  id: "ore",
+  name: "Ore",
+  image: null,
+  description: "",
+  rarity: "COMMON",
+  itemType: "MATERIAL",
+  slot: "NONE",
+  canStack: true,
+  maxDurability: 0,
+  effects: [],
+};
+
+const damage = (power: number) => ({ type: "damage", power, calculation: "formula" });
+
+const sword = {
+  ...ore,
+  id: "sword",
+  name: "Moon Sword",
+  rarity: "EPIC",
+  itemType: "WEAPON",
+  weaponType: "SWORD",
+  slot: "HAND",
+  target: "OPPONENT",
+  method: "SINGLE",
+  canStack: false,
+  canBeImbued: true,
+  maxDurability: 80,
+  effects: [{ ...damage(20), powerPerLevel: 0.5 }],
+};
+
+/** A lot with one worn, levelled sword. */
+const swordLot = (overrides: object = {}) =>
+  listingFor({
+    item: sword,
+    quantity: 1,
+    userItem: { level: 10, experience: 0, durability: 15, imbuements: [] },
+    ...overrides,
+  });
+
+/** What the viewer carries, for the comparison. */
+let carried: object[] = [];
 
 const renderDialog = (
   listing: object | null | undefined,
@@ -82,6 +126,19 @@ const renderDialog = (
   } as never);
   Object.assign(vi.spyOn(client, "api" as never), {
     useUtils: () => utils,
+    bloodline: { getAllNames: { useQuery: () => ({ data: [] }) } },
+    sageMode: { getAllNames: { useQuery: () => ({ data: [] }) } },
+    skillTree: { getAllNames: { useQuery: () => ({ data: [] }) } },
+    jutsu: { getEvolutions: { useQuery: () => ({ data: undefined }) } },
+    item: {
+      getAllNames: { useQuery: () => ({ data: [] }) },
+      getEvolutions: { useQuery: () => ({ data: undefined }) },
+      getUserItemsWithVariants: {
+        useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+          data: enabled ? carried : undefined,
+        }),
+      },
+    },
     auction: {
       getAuctionListing: {
         useQuery: () => ({
@@ -111,6 +168,7 @@ const confirmation = () => screen.getByRole("alertdialog");
 beforeEach(() => {
   installBrowserGlobals({ resizeObserver: true });
   vi.clearAllMocks();
+  carried = [];
   queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   vi.spyOn(ItemDetails, "default").mockImplementation((() => null) as never);
 });
@@ -348,5 +406,125 @@ describe("viewer eligibility", () => {
     cleanup();
     renderDialog(listingFor({ status: "SOLD" }));
     expect(notices()).toEqual(none);
+  });
+});
+
+describe("what the lot sells", () => {
+  it("shows the listed copy at its level, beside the gear worn in its place", () => {
+    carried = [
+      {
+        id: "kunai",
+        equipped: "HAND_1",
+        level: 1,
+        experience: 0,
+        durability: 80,
+        imbuements: [],
+        item: { ...sword, name: "Kunai", effects: [damage(10)] },
+      },
+    ];
+    renderDialog(swordLot());
+    expect(screen.getByRole("heading", { name: "Moon Sword" })).toBeTruthy();
+    expect(screen.getByText("Epic sword")).toBeTruthy();
+    expect(screen.getByText("Lv 10")).toBeTruthy();
+    expect(screen.getByText("15 / 80")).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Compared with Kunai" }).textContent,
+    ).toContain("better: 25");
+  });
+
+  it("puts the bid box above the details", () => {
+    renderDialog(swordLot());
+    const bid = screen.getByPlaceholderText("Bid amount (whole numbers)");
+    const details = screen.getByRole("region", { name: "Details" });
+    expect(
+      bid.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("claims no level, wear or comparison for a lot that has ended", () => {
+    carried = [{ ...swordLot().userItem, equipped: "HAND_1", item: sword }];
+    renderDialog(swordLot({ status: "SOLD" }));
+    expect(screen.queryByText("Lv 10")).toBeNull();
+    expect(screen.queryByText("15 / 80")).toBeNull();
+    expect(screen.queryByRole("region", { name: /^Compared with/ })).toBeNull();
+    expect(screen.getByText(/are no longer known/)).toBeTruthy();
+  });
+
+  it("speaks of no lost level for an ended lot of something without levels", () => {
+    renderDialog(listingFor({ status: "SOLD", item: { ...ore, maxDurability: 100 } }));
+    expect(screen.queryByText(/are no longer known/)).toBeNull();
+  });
+
+  it("names no level or battle use for a thing without effects", () => {
+    const scroll = { ...sword, itemType: "OTHER", weaponType: "NONE", effects: [] };
+    renderDialog(swordLot({ item: scroll }));
+    expect(screen.queryByText("Lv 10")).toBeNull();
+    expect(screen.queryByText("Battle type")).toBeNull();
+    cleanup();
+    renderDialog(swordLot({ item: scroll, status: "SOLD" }));
+    expect(screen.queryByText(/are no longer known/)).toBeNull();
+  });
+
+  it("names only what an ended lot's copy could have", () => {
+    const lost = (item: object) => {
+      renderDialog(swordLot({ item: { ...sword, ...item }, status: "SOLD" }));
+      const text = screen.queryByText(/no longer known/)?.textContent;
+      cleanup();
+      return text;
+    };
+    expect(lost({})).toStartWith("The level and wear this lot had are no longer known");
+    expect(lost({ slot: "THROWN" })).toStartWith(
+      "The wear this lot had is no longer known",
+    );
+    expect(lost({ itemType: "CONSUMABLE", slot: "ITEM" })).toStartWith(
+      "The wear this lot had is no longer known",
+    );
+    expect(lost({ maxDurability: 0 })).toStartWith(
+      "The level this lot had is no longer known",
+    );
+    expect(lost({ slot: "THROWN", maxDurability: 0 })).toBeUndefined();
+  });
+
+  it("names the item in the window's title", () => {
+    renderDialog(swordLot());
+    expect(
+      screen.getByRole("dialog", { name: "Auction Details: Moon Sword" }),
+    ).toBeTruthy();
+  });
+
+  it("gives a cheap stack's price of one as exactly as the confirmation", () => {
+    renderDialog(listingFor({ currentPrice: 1, buyoutPrice: null, quantity: 2500 }));
+    const lot = screen.getByRole("region", { name: "Lot and pricing" });
+    expect(within(lot).getByText("0.0004 ryo each")).toBeTruthy();
+    expect(formatAuctionPerUnitLine(1, 2500, "MONEY")).toStartWith("0.0004 ryo/unit");
+    expect(formatAuctionPerUnitLine(1, 9_999, "MONEY")).toStartWith("0.0001 ryo/unit");
+  });
+
+  it("gives the price of one beside a stack's size", () => {
+    renderDialog(listingFor());
+    const lot = screen.getByRole("region", { name: "Lot and pricing" });
+    expect(within(lot).getByText("25 ryo each")).toBeTruthy();
+    expect(within(lot).getByText("125 ryo each")).toBeTruthy();
+    expect(screen.getAllByText(/×4/)).toHaveLength(1);
+  });
+
+  it("keeps the sheet of items with facts of their own", () => {
+    renderDialog(listingFor({ item: { ...ore, isFarmSeed: true } }));
+    expect(ItemDetails.default).toHaveBeenCalled();
+    cleanup();
+    vi.clearAllMocks();
+    renderDialog(listingFor());
+    expect(ItemDetails.default).not.toHaveBeenCalled();
+  });
+
+  it("starts that sheet without an empty head", () => {
+    vi.spyOn(ItemDetails, "default").mockRestore();
+    renderDialog(
+      listingFor({
+        item: { ...ore, isFarmSeed: true, description: "Grows into rice." },
+      }),
+    );
+    const sheet = screen.getByText("Grows into rice.").parentElement;
+    expect(sheet?.querySelector("hr, br")).toBeNull();
   });
 });
