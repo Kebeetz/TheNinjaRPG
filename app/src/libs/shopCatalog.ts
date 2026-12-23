@@ -4,17 +4,15 @@ import { byItemName } from "@/libs/item";
 
 export type ShopSort = "rarity" | "price" | "name" | "type";
 
-/** Silver labels for the catalog, purchase confirmation and wallet in each shop. */
+/** Silver labels for the catalog and the purchase in each shop. */
 export const SILVER_COPY = {
   seichi: {
     catalog: "seichi",
     purchase: "seichi silver",
-    wallet: "Seichi Silver:",
   },
   silver: {
     catalog: "silver",
     purchase: "silver",
-    wallet: "Silver:",
   },
 } as const;
 

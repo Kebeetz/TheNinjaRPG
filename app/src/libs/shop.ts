@@ -99,6 +99,19 @@ export const shopItemPrices = (
   ];
 };
 
+/** A currency's name in a sentence; shops call their silver by different names. */
+export const shopCurrencyName = (currency: ShopCurrency, silverName: string) =>
+  currency === "ryo" ? "ryo" : currency === "rep" ? "reputation points" : silverName;
+
+/** The player's balance in each currency the shops take. */
+export const getShopWallet = (
+  user: Pick<UserData, "money" | "reputationPoints" | "seichiSilver">,
+): Record<ShopCurrency, number> => ({
+  ryo: user.money,
+  rep: user.reputationPoints,
+  silver: user.seichiSilver,
+});
+
 /** How much of each currency the player is short of to pay these prices. */
 export const missingForPrices = (
   prices: ShopPrice[],
@@ -110,3 +123,26 @@ export const missingForPrices = (
     const missing = amount - wallet[currency];
     return missing > 0 ? [{ currency, amount: missing }] : [];
   });
+
+/** The most units the player can pay for, up to `maxQuantity`; 0 when not even one. */
+export const getMaxAffordableQuantity = (
+  wallet: Record<ShopCurrency, number>,
+  item: Pick<Item, "cost" | "repsCost" | "seichiSilverCost">,
+  ryoFactor: number,
+  maxQuantity: number,
+) => {
+  let quantity = maxQuantity;
+  while (
+    quantity > 0 &&
+    missingForPrices(shopItemPrices(item, ryoFactor, quantity), wallet).length > 0
+  )
+    quantity--;
+  return quantity;
+};
+
+/**
+ * The amounts a buyer can pick with one press, as far as the purchase allows more than them.
+ * The most the player can pay for is left out, as Max already stands for it.
+ */
+export const shopQuickAmounts = (maxQuantity: number, affordable?: number) =>
+  [10, 25].filter((amount) => amount < maxQuantity && amount !== affordable);

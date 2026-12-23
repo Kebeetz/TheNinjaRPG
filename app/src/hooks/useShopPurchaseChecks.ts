@@ -5,8 +5,8 @@ import type { Item } from "@/drizzle/schema";
 import { getMaxItemShopPurchaseQuantity } from "@/libs/shop";
 
 /** Check pending purchases, current limits and available bloodline outcomes before buying. */
-export const useShopPurchaseChecks = (item: Item | undefined, enabled = true) => {
-  const input = { id: item?.id ?? "" };
+export const useShopPurchaseChecks = (item: Item) => {
+  const input = { id: item.id };
   // The same listing can reopen in a new sheet or layout before the first purchase settles.
   const isPurchasing =
     useIsMutating({
@@ -15,11 +15,10 @@ export const useShopPurchaseChecks = (item: Item | undefined, enabled = true) =>
         (state.variables as RouterInputs["item"]["buy"]).itemId === input.id,
     }) > 0;
   const allowance = api.item.getPurchaseAllowance.useQuery(input, {
-    enabled: enabled && !!item,
     staleTime: 0,
     refetchInterval: 30_000,
   });
-  const stackCapacity = item?.canStack
+  const stackCapacity = item.canStack
     ? getMaxItemShopPurchaseQuantity(item.stackSize)
     : 1;
   const maxQuantity = Math.min(
@@ -27,11 +26,11 @@ export const useShopPurchaseChecks = (item: Item | undefined, enabled = true) =>
     allowance.data?.remaining ?? Number.POSITIVE_INFINITY,
   );
 
-  const hasBloodlineRoll = item?.effects.some(
+  const hasBloodlineRoll = item.effects.some(
     (effect) => effect.type === "rollbloodline",
   );
   const rollOdds = api.item.getBloodlineRollOdds.useQuery(input, {
-    enabled: enabled && !!hasBloodlineRoll,
+    enabled: hasBloodlineRoll,
     staleTime: 0,
   });
   const canReviewRollOdds =

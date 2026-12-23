@@ -32,6 +32,7 @@ import { itemTypeChips } from "@/libs/itemsPage";
 import type { ShopCurrency } from "@/libs/shop";
 import {
   getShopDiscounts,
+  getShopWallet,
   isItemAvailableInStore,
   missingForPrices,
   shopItemDiscountFactor,
@@ -118,11 +119,7 @@ export const MobileShop: React.FC<ShopProps> = (props) => {
 
   const discountsFor = (item: Item) =>
     getShopDiscounts(userData, userData.village?.structures, item);
-  const wallet: Record<ShopCurrency, number> = {
-    ryo: userData.money,
-    rep: userData.reputationPoints,
-    silver: userData.seichiSilver,
-  };
+  const wallet = getShopWallet(userData);
 
   const loaded = (pages?.pages.flatMap((page) => page.data) ?? []).filter(
     (row) =>

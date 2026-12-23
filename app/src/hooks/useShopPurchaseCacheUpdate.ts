@@ -4,7 +4,7 @@ import { useUserInfo } from "@/utils/UserContext";
 
 /** Reconcile the buyer's profile, inventory and purchase limits after a confirmed sale. */
 export const useShopPurchaseCacheUpdate = (
-  item: Item | undefined,
+  item: Item,
   allowanceScope: "all" | "item" | "none",
 ) => {
   const { prepareUserUpdate, updateUser } = useUserInfo();
@@ -13,7 +13,7 @@ export const useShopPurchaseCacheUpdate = (
   /** Capture the delivery destination and allowance key before the selection can change. */
   const preparePurchaseUpdate = ({ itemId }: RouterInputs["item"]["buy"]) => ({
     revision: prepareUserUpdate(),
-    isFurniture: item?.itemType === "FURNITURE",
+    isFurniture: item.itemType === "FURNITURE",
     allowance: allowanceScope === "item" ? { id: itemId } : allowanceScope,
   });
   /** Apply the confirmed balance change and refresh only the affected shop views. */

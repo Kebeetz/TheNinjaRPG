@@ -153,10 +153,8 @@ const startBowPurchase = (view: ReturnType<typeof render>, mobile = true) => {
   fireEvent.click(view.getByRole("button", { name: /Bow/ }));
   const buy = () =>
     fireEvent.click(view.getByRole("button", { name: "Buy for 300 ryo" }));
-  if (mobile) {
-    buy();
-    waitOutSecondPress();
-  }
+  if (mobile) buy();
+  waitOutSecondPress();
   buy();
   const options = purchaseOptions;
   const [input] = purchase.mock.calls[0]!;
@@ -188,6 +186,7 @@ beforeEach(() => {
     }),
     // The filter popover's option lists.
     bloodline: { getAllNames: noOptions },
+    skillTree: { getAllNames: noOptions },
     misc: { getAllGameAssetNames: noOptions },
     village: { getAllNames: noOptions },
     data: { getReferralSources: noOptions, getVisitorUtmSources: noOptions },
@@ -214,6 +213,8 @@ beforeEach(() => {
         }),
       },
       getAll: { useInfiniteQuery: catalogQuery },
+      getUserItems: noOptions,
+      getUserItemsWithVariants: noOptions,
       getBloodlineRollOdds: { useQuery: () => ({}) },
       getPurchaseAllowance: {
         useQuery: () => ({

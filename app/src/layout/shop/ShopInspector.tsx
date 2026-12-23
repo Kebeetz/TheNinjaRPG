@@ -1,15 +1,12 @@
 "use client";
 
 import { ChevronDown, X } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
-import { api } from "@/app/_trpc/client";
+import { type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { NumberInput } from "@/components/ui/number-input";
 import { SheetTitle } from "@/components/ui/sheet";
-import { EXPRESS_TRIALS_SHURIKEN } from "@/drizzle/constants";
 import type { Item } from "@/drizzle/schema";
-import { useShopPurchaseCacheUpdate } from "@/hooks/useShopPurchaseCacheUpdate";
-import { useShopPurchaseChecks } from "@/hooks/useShopPurchaseChecks";
+import { useShopPurchase } from "@/hooks/useShopPurchase";
 import Confirm from "@/layout/Confirm";
 import ContentImage from "@/layout/ContentImage";
 import ItemWithEffects from "@/layout/ItemWithEffects";
@@ -17,17 +14,16 @@ import { rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
 import Loader from "@/layout/Loader";
 import { ShopItemPreview } from "@/layout/ShopItemPreview";
 import { BloodlineOdds } from "@/layout/shop/BloodlineOdds";
+import {
+  AllowanceError,
+  PurchaseAlert,
+  PurchaseCheckError,
+} from "@/layout/shop/PurchaseNotices";
 import { ShopPriceTag } from "@/layout/shop/ShopPriceTag";
 import { itemPlaceName } from "@/libs/itemsPage";
 import { cn } from "@/libs/shadui";
 import type { ShopCurrency } from "@/libs/shop";
-import {
-  getShopStackPrice,
-  missingForPrices,
-  shopItemDiscountFactor,
-  shopItemPrices,
-} from "@/libs/shop";
-import { showMutationToast } from "@/libs/toast";
+import { getShopStackPrice } from "@/libs/shop";
 import { parseHtml } from "@/utils/parse";
 
 /**
@@ -47,14 +43,7 @@ export function ShopInspector({
   onClose,
   onPurchased,
 }: ShopInspectorProps) {
-  const [quantity, setQuantity] = useState(
-    isStarterPurchase && item.canStack ? EXPRESS_TRIALS_SHURIKEN : 1,
-  );
-  const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const inspectorRef = useRef<HTMLElement>(null);
-  // Set as the purchase is sent, so a second press before the next render cannot buy twice.
-  const isPurchaseSent = useRef(false);
-
   const {
     isPurchasing,
     allowance,
@@ -63,107 +52,42 @@ export function ShopInspector({
     hasBloodlineRoll,
     rollOdds,
     canReviewRollOdds,
-  } = useShopPurchaseChecks(item);
-  const { preparePurchaseUpdate, updatePurchase } = useShopPurchaseCacheUpdate(
+    quantity,
+    setQuantity,
+    isQuantityEntered,
+    ryoFactor,
+    prices,
+    missing,
+    canBuy,
+    buy,
+    purchaseError,
+    clearPurchaseError,
+    costText,
+    shortfall,
+    buyLabel,
+    outcomeText,
+    quantityRangeMessage,
+    quantityLimitMessage,
+    limitText,
+    discountText,
+  } = useShopPurchase({
     item,
-    allowance.data?.limit != null ? "item" : "none",
-  );
-  const { mutate: purchase } = api.item.buy.useMutation({
-    onMutate: preparePurchaseUpdate,
-    onSuccess: (data, variables, snapshot) => {
-      // A catalog refresh or a rotation can unmount the inline error before the reply.
-      showMutationToast(data, { hideError: !!inspectorRef.current });
-      if (data.success) {
-        updatePurchase(data, snapshot);
-        // Only the sheet that submitted the purchase may close itself.
-        if (inspectorRef.current) onClose();
-        onPurchased(variables.itemId);
-      } else {
-        setPurchaseError(data.message);
-        void allowance.refetch();
-      }
-    },
-    onSettled: () => {
-      isPurchaseSent.current = false;
-    },
+    wallet,
+    villageId,
+    discounts,
+    silverName: silverCopy.purchase,
+    isStarterPurchase,
+    viewRef: inspectorRef,
+    onClose,
+    onPurchased,
   });
-
-  // NumberInput keeps an invalid draft and reports NaN until the player corrects it.
-  const isQuantityEntered = Number.isFinite(quantity);
-  const quantityLimitMessage =
-    isQuantityEntered && maxQuantity > 0 && quantity > maxQuantity
-      ? `Quantity exceeds the current limit of ${maxQuantity}.`
-      : null;
   // The Buy button already says so before review; the open confirmation needs its own reason.
   const confirmLimitMessage =
     maxQuantity === 0 && !purchaseError
       ? "You have reached the purchase limit."
       : quantityLimitMessage;
-  const isQuantityValid =
-    !!allowance.data &&
-    !allowance.isError &&
-    isQuantityEntered &&
-    Number.isInteger(quantity) &&
-    quantity >= 1 &&
-    quantity <= maxQuantity;
-
-  const ryoFactor = shopItemDiscountFactor(discounts);
   const itemPlace = itemPlaceName(item);
-  const prices = isQuantityEntered ? shopItemPrices(item, ryoFactor, quantity) : [];
   const { ryoCost: unitRyoPrice } = getShopStackPrice(item, 1, ryoFactor);
-  const missing = missingForPrices(prices, wallet);
-  const currencyName = (currency: ShopCurrency) =>
-    currency === "ryo"
-      ? "ryo"
-      : currency === "rep"
-        ? "reputation points"
-        : silverCopy.purchase;
-  const amounts = (list: typeof prices) =>
-    list
-      .map(
-        ({ currency, amount }) =>
-          `${amount.toLocaleString()} ${currencyName(currency)}`,
-      )
-      .join(", ");
-  const costText = amounts(prices);
-  const leftText = prices
-    .map(
-      ({ currency, amount }) =>
-        `${(wallet[currency] - amount).toLocaleString()} ${currencyName(currency)}`,
-    )
-    .join(", ");
-  const canBuy =
-    missing.length === 0 && isQuantityValid && canReviewRollOdds && !isPurchasing;
-  const hasRyoPrice = prices.some((price) => price.currency === "ryo");
-  // The price floor caps the discounts, so show what the price actually gets.
-  const totalDiscount = Math.round((1 - ryoFactor) * 100);
-  const shortfall = missing.length > 0 ? `Need ${amounts(missing)} more` : null;
-  const buyLabel = isPurchasing
-    ? "Buying…"
-    : maxQuantity === 0
-      ? "Limit reached"
-      : !isQuantityEntered
-        ? "Buy"
-        : (shortfall ?? `Buy for ${costText}`);
-  const purchaseCheckError = (message: string, retry: () => unknown) => (
-    <p role="alert" className="text-sm">
-      {message}{" "}
-      <Button
-        variant="link"
-        className="h-auto p-0 pointer-coarse:min-h-[44px]"
-        onClick={() => void retry()}
-      >
-        Retry
-      </Button>
-    </p>
-  );
-  const allowanceError = allowance.isError ? (
-    purchaseCheckError("Could not load purchase limits.", allowance.refetch)
-  ) : allowance.data === null ? (
-    <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-      This item is no longer available.
-    </p>
-  ) : null;
 
   return (
     // A lesson pointing at Buy lights the whole item where the screen has room, else what
@@ -221,7 +145,7 @@ export function ShopInspector({
         {item.itemType === "FURNITURE" && (
           <p className="text-sm">Furniture is delivered to your home storage.</p>
         )}
-        {hasBloodlineRoll && <BloodlineOdds rollOdds={rollOdds} inInspector />}
+        {hasBloodlineRoll && <BloodlineOdds rollOdds={rollOdds} />}
         <div className="bg-card flex flex-col gap-2 rounded-lg border p-3">
           {isQuantityEntered ? (
             <ShopPriceTag
@@ -229,13 +153,11 @@ export function ShopInspector({
               missing={missing}
               silverLabel={silverCopy.catalog}
             />
-          ) : maxQuantity > 0 ? (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-              {maxQuantity === 1
-                ? "Enter 1 to buy this item."
-                : `Enter a whole number from 1 to ${maxQuantity}.`}
-            </p>
-          ) : null}
+          ) : (
+            quantityRangeMessage && (
+              <PurchaseAlert>{quantityRangeMessage}</PurchaseAlert>
+            )
+          )}
           {stackCapacity > 1 && (
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="font-semibold">How many</span>
@@ -281,34 +203,18 @@ export function ShopInspector({
           {allowance.isPending && (
             <p className="text-muted-foreground text-xs">Checking purchase limits…</p>
           )}
-          {allowanceError}
-          {allowance.data?.limit != null && (
-            <p className="text-muted-foreground text-xs">
-              Bought {allowance.data.purchased} of {allowance.data.limit}{" "}
-              {allowance.data.period === "WEEKLY"
-                ? "this week · resets Monday (UTC)"
-                : allowance.data.period === "MONTHLY"
-                  ? "this month · resets on the 1st (UTC)"
-                  : "today (UTC)"}
-            </p>
-          )}
+          <AllowanceError allowance={allowance} />
+          {limitText && <p className="text-muted-foreground text-xs">{limitText}</p>}
           {quantityLimitMessage && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-              {quantityLimitMessage}
-            </p>
+            <PurchaseAlert>{quantityLimitMessage}</PurchaseAlert>
           )}
           {missing.some(({ currency }) => currency === "silver") && silverRoutes}
-          {hasRyoPrice && totalDiscount > 0 && (
+          {discountText && (
             <p className="text-xs text-emerald-700 dark:text-emerald-300">
-              Ryo discount −{totalDiscount}% ·{" "}
-              {discounts.map((discount) => discount.label).join(", ")}
+              {discountText}
             </p>
           )}
-          {purchaseError && (
-            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-              {purchaseError}
-            </p>
-          )}
+          {purchaseError && <PurchaseAlert>{purchaseError}</PurchaseAlert>}
           <Confirm
             id={isStarterPurchase ? "tutorial-itemshop-confirmPurchase" : undefined}
             title={`Buy ${item.name}?`}
@@ -319,7 +225,7 @@ export function ShopInspector({
             keepOpenOnAccept
             disabled={!canBuy}
             confirmDisabled={!canBuy}
-            onClose={() => setPurchaseError(null)}
+            onClose={clearPurchaseError}
             button={
               <Button
                 id={isStarterPurchase ? "tutorial-itemshop-buy" : undefined}
@@ -331,14 +237,7 @@ export function ShopInspector({
             }
             onAccept={(event) => {
               event.preventDefault();
-              if (!canBuy || isPurchaseSent.current) return;
-              isPurchaseSent.current = true;
-              setPurchaseError(null);
-              purchase({
-                itemId: item.id,
-                stack: quantity,
-                villageId,
-              });
+              buy();
             }}
           >
             <p>
@@ -350,36 +249,28 @@ export function ShopInspector({
               for <b>{costText}</b>?
             </p>
             {shortfall ? (
-              <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-                {shortfall}
-              </p>
+              <PurchaseAlert>{shortfall}</PurchaseAlert>
             ) : (
-              <p className="text-muted-foreground text-sm">
-                You will have {leftText} left. Purchases cannot be undone.
-              </p>
+              <p className="text-muted-foreground text-sm">{outcomeText}</p>
             )}
-            {allowanceError}
+            <AllowanceError allowance={allowance} />
             {!canReviewRollOdds &&
               (rollOdds.isFetching ? (
                 <Loader explanation="Loading your possible bloodlines" />
               ) : (
-                purchaseCheckError(
-                  rollOdds.isError || !rollOdds.data?.length
-                    ? "Could not load bloodline odds."
-                    : "No bloodlines are currently available for this roll.",
-                  rollOdds.refetch,
-                )
+                <PurchaseCheckError
+                  message={
+                    rollOdds.isError || !rollOdds.data?.length
+                      ? "Could not load bloodline odds."
+                      : "No bloodlines are currently available for this roll."
+                  }
+                  onRetry={rollOdds.refetch}
+                />
               ))}
             {confirmLimitMessage && (
-              <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-                {confirmLimitMessage}
-              </p>
+              <PurchaseAlert>{confirmLimitMessage}</PurchaseAlert>
             )}
-            {purchaseError && (
-              <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-                {purchaseError}
-              </p>
-            )}
+            {purchaseError && <PurchaseAlert>{purchaseError}</PurchaseAlert>}
           </Confirm>
         </div>
       </div>

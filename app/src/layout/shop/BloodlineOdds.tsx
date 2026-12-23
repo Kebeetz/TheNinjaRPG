@@ -1,14 +1,11 @@
 import type { RouterOutputs } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import Loader from "@/layout/Loader";
-import { cn } from "@/libs/shadui";
 
 /** The bloodlines a roll item can give with the player's current village and roll history. */
 export function BloodlineOdds({
   rollOdds,
-  inInspector = false,
 }: {
-  inInspector?: boolean;
   rollOdds: {
     data?: RouterOutputs["item"]["getBloodlineRollOdds"];
     isFetching: boolean;
@@ -16,16 +13,9 @@ export function BloodlineOdds({
     refetch: () => unknown;
   };
 }) {
-  const Heading = inInspector ? "h3" : "h4";
   return (
-    <div
-      className={cn(
-        "rounded-lg border p-3 text-sm",
-        inInspector ? "bg-card" : "bg-background",
-      )}
-      aria-live="polite"
-    >
-      <Heading className="font-semibold">Bloodline odds</Heading>
+    <div className="bg-card rounded-lg border p-3 text-sm" aria-live="polite">
+      <h3 className="font-semibold">Bloodline odds</h3>
       {rollOdds.isFetching ? (
         <Loader explanation="Loading your possible bloodlines" />
       ) : rollOdds.isError || !rollOdds.data?.length ? (
@@ -33,7 +23,7 @@ export function BloodlineOdds({
           <p>Could not load the odds. Please retry before buying.</p>
           <Button
             variant="outline"
-            className={inInspector ? "pointer-coarse:h-[44px]" : undefined}
+            className="pointer-coarse:h-[44px]"
             onClick={() => void rollOdds.refetch()}
           >
             Retry
