@@ -5,6 +5,7 @@ import {
   exists,
   gt,
   gte,
+  inArray,
   isNull,
   like,
   lt,
@@ -24,6 +25,8 @@ import {
   AUCTION_LISTING_STATES,
   AUCTION_LISTING_TYPES,
   auctionHouseLevelMessage,
+  ItemRarities,
+  ItemTypes,
   RYO_CAP,
 } from "@/drizzle/constants";
 import type { UserData } from "@/drizzle/schema";
@@ -94,6 +97,15 @@ const getAuctionListingsSchema = z.object({
   sellerSearch: z.string().optional(),
   minPrice: z.number().min(0).optional(),
   maxPrice: z.number().min(0).optional(),
+  itemType: z.enum(ItemTypes).optional(),
+  /** Any of these rarities; none given lists every rarity. */
+  rarities: z.array(z.enum(ItemRarities)).max(ItemRarities.length).optional(),
+  /**
+   * The order of open lots; `HIGHEST_LEVEL` is the listed copy's level, with items that show
+   * no level last. Without a sort, and for ended lots, whose copy may have changed since, the
+   * latest end comes first.
+   */
+  sort: z.enum(["NEWEST", "ENDING_SOON", "LOWEST_PRICE", "HIGHEST_LEVEL"]).optional(),
   listingType: z.enum(AUCTION_LISTING_TYPES).optional(),
   onlyMine: z.boolean().optional(),
   onlyBidOn: z.boolean().optional(),
@@ -133,6 +145,9 @@ export const auctionRouter = createTRPCRouter({
         limit,
         itemName,
         sellerSearch,
+        itemType,
+        rarities,
+        sort,
         listingType,
         minPrice,
         maxPrice,
@@ -151,7 +166,8 @@ export const auctionRouter = createTRPCRouter({
 
       // Only filter by expire time for ACTIVE listings
       // Other statuses (SOLD, EXPIRED, CANCELLED) should show even after expiration
-      if (status === "ACTIVE" || !status) {
+      const isOpen = status === "ACTIVE" || !status;
+      if (isOpen) {
         whereConditions.push(gte(auctionListing.expiresAt, new Date()));
       }
 
@@ -179,6 +195,14 @@ export const auctionRouter = createTRPCRouter({
       // Add item name filter if provided
       if (itemName) {
         whereConditions.push(like(item.name, `%${itemName}%`));
+      }
+
+      if (itemType) {
+        whereConditions.push(eq(item.itemType, itemType));
+      }
+
+      if (rarities?.length) {
+        whereConditions.push(inArray(item.rarity, rarities));
       }
 
       const sellerSearchTrimmed = sellerSearch?.trim();
@@ -221,6 +245,7 @@ export const auctionRouter = createTRPCRouter({
         applyUserListingPrivacy,
         userId: ctx.userId,
         where: whereClause,
+        sort: isOpen ? sort : undefined,
         limit,
         offset: skip,
       });
@@ -231,10 +256,11 @@ export const auctionRouter = createTRPCRouter({
         listingIds.length > 0
           ? await listAuctionListingForGetAuctionListings(ctx.drizzle, listingIds)
           : [];
+      const listingById = new Map(fullListings.map((listing) => [listing.id, listing]));
 
       const nextCursor = cursorAfter(listings);
       return {
-        data: fullListings,
+        data: listingIds.flatMap((id) => listingById.get(id) ?? []),
         nextCursor,
       };
     }),
