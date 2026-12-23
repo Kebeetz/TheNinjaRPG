@@ -15,13 +15,17 @@ export function formatAuctionPerUnitLine(
   currencyType: AuctionListingRow["currencyType"],
 ) {
   if (quantity <= 1) return null;
-  const per = totalAmount / quantity;
   const suffix = auctionCurrencyUnit(currencyType);
-  const perStr = per.toLocaleString(undefined, {
+  return `${formatUnitPrice(totalAmount, quantity)} ${suffix}/unit · ×${quantity.toLocaleString()}`;
+}
+
+/** What one of a stack costs; four decimals show even 1 ryo for the largest stack. */
+export function formatUnitPrice(totalAmount: number, quantity: number) {
+  const per = totalAmount / quantity;
+  return per.toLocaleString(undefined, {
     maximumFractionDigits: 4,
     minimumFractionDigits: Number.isInteger(per) ? 0 : 2,
   });
-  return `${perStr} ${suffix}/unit · ×${quantity.toLocaleString()}`;
 }
 
 /** Resolve the currency label shared by lot cards, listing forms and details. */

@@ -112,6 +112,22 @@ const targets = [
   ["layout/shop/BloodlineOdds.tsx", ["BloodlineOdds"]],
   ["layout/shop/ShopItemCard.tsx", ["ShopItemCard"]],
   ["layout/shop/ShopPriceTag.tsx", ["ShopPriceTag"]],
+  [
+    "screens/auctionhouse/TradeItems.tsx",
+    [
+      "ItemOptionList",
+      "StackRow",
+      "Upgrades",
+      "ChosenStack",
+      "TradeItemDetails",
+      "TradeTile",
+    ],
+  ],
+  ["screens/auctionhouse/NewListingDialog.tsx", ["NewAuctionListingDialog"]],
+  [
+    "screens/auctionhouse/Offers.tsx",
+    ["AuctionOffers", "NewOfferDialog", "OfferCard", "OfferSides", "OfferItemPicker"],
+  ],
   ["layout/travel/StealthControls.tsx", ["StealthControls"]],
   ["screens/travel/TravelView.tsx", ["TravelView", "TravelMapControls"]],
   ["screens/bank/BankScreen.tsx", ["BankScreen"]],
