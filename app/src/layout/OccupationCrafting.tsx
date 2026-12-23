@@ -2,17 +2,11 @@
 
 import { BookOpen, Gem, Hammer, Info, Star, Wrench, Zap } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/app/_trpc/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import {
   CRAFTING_MAX_IMBUED_ITEMS,
@@ -22,38 +16,44 @@ import {
 } from "@/drizzle/constants";
 import type { UserItemWithRelations } from "@/drizzle/schema";
 import { useMutationFeedback } from "@/hooks/useMutationFeedback";
+import { useNow } from "@/hooks/useNow";
 import type { RecipeBookQuery } from "@/hooks/useRecipeBook";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import Accordion from "@/layout/Accordion";
-import { ActionSelector } from "@/layout/CombatActions";
 import Confirm from "@/layout/Confirm";
 import ContentBox from "@/layout/ContentBox";
-import ContentImage from "@/layout/ContentImage";
 import Countdown from "@/layout/Countdown";
 import CraftingCatalog from "@/layout/CraftingCatalog";
+import { ImbuedItems, imbuedItemRowId } from "@/layout/crafting/ImbuedItems";
+import { type ImbueOption, ImbueSteps } from "@/layout/crafting/ImbueSteps";
+import { LARGE_ART, OwnedItemRow } from "@/layout/crafting/OwnedItemRow";
+import { RepairList } from "@/layout/crafting/RepairList";
 import { FeedbackAlert } from "@/layout/FeedbackAlert";
 import ItemWithEffects from "@/layout/ItemWithEffects";
+import { ItemRow } from "@/layout/items/ItemRow";
 import Modal from "@/layout/Modal";
 import { TimedQueue } from "@/layout/TimedQueue";
+import { getPreferredDamageElement } from "@/libs/combat/elementalDamage";
 import {
   getCraftingRankProgress,
   getCurrentCraftingStatus,
   getEffectiveMaxImbuements,
   getImbueBlockedMessage,
-  getImbuementRankCapMessage,
 } from "@/libs/crafting";
 import { getActiveServiceForSlot } from "@/libs/craftingServices";
 import {
-  calcItemRepairCost,
-  finishedImbuementItems,
-  finishedImbuements,
-  isImbuing,
-} from "@/libs/item";
-import { calcRepairAllCost } from "@/libs/repair";
+  getCrystalBlockReason,
+  getImbueItemBlockReason,
+  getImbueUserBlockReason,
+  getStatusBlockReason,
+} from "@/libs/imbue";
+import { finishedImbuements, isImbuing } from "@/libs/item";
+import { effectRows, effectText } from "@/libs/itemStats";
+import { calcRepairAllCost, needsInventoryRepair } from "@/libs/repair";
 import { showRetryableErrorToast } from "@/libs/retryableToast";
 import { showMutationToast } from "@/libs/toast";
 import { canChangeContent, getContentRole } from "@/utils/permissions";
-import { capitalizeFirstLetter } from "@/utils/string";
+import { capitalizeFirstLetter, formatConjunctionList } from "@/utils/string";
 import { formatExactLength } from "@/utils/time";
 import { useRequiredUserData } from "@/utils/UserContext";
 
@@ -76,6 +76,20 @@ export default function OccupationCrafting({
     updateUser,
     timeDiff,
   } = useRequiredUserData();
+  const now = new Date(Date.now() - timeDiff);
+  const incoming = userData?.serviceRequests;
+  const craftService = getActiveServiceForSlot(incoming, "CRAFT", now);
+  const imbuingService = getActiveServiceForSlot(incoming, "IMBUE", now);
+  const isCraftSlotServing =
+    !!userData?.serviceCraftUntil && userData.serviceCraftUntil > now;
+  // Service work and a hospital stay end by themselves, so their notices follow the clock.
+  useNow(NOTICE_CLOCK_MS, {
+    enabled:
+      userData?.status === "HOSPITALIZED" ||
+      isCraftSlotServing ||
+      !!craftService ||
+      !!imbuingService,
+  });
   const [openCatalog, setOpenCatalog] = useState("Catalog / Queue");
   const [openImbue, setOpenImbue] = useState("Imbue");
   const [openRepair, setOpenRepair] = useState("Repair Items");
@@ -100,7 +114,6 @@ export default function OccupationCrafting({
     });
 
   // Get currently imbuing items
-  const now = new Date(Date.now() - timeDiff);
   const activeImbuingItem = userItems?.find((userItem) => isImbuing(userItem, now));
   const activeImbuement = activeImbuingItem?.imbuements.find(
     (imbuement) => imbuement.craftingFinishedAt > now,
@@ -165,13 +178,15 @@ export default function OccupationCrafting({
     },
   });
 
-  const [selectedImbuableItem, setSelectedImbuableItem] = useState<
-    UserItemWithRelations | undefined
-  >(undefined);
-  const [selectedCrystalUserItem, setSelectedCrystalUserItem] = useState<
-    UserItemWithRelations | undefined
-  >(undefined);
-  const [isImbueModalOpen, setIsImbueModalOpen] = useState<boolean>(false);
+  const [chosenItemId, setChosenItemId] = useState<string>();
+  const [chosenCrystalId, setChosenCrystalId] = useState<string>();
+  // What gets the focus when a confirmation closes: the button that opened it, or a heading
+  // where the action took that button away.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const imbuePanelRef = useRef<HTMLDivElement>(null);
+  const startedRef = useRef<HTMLElement>(null);
+  const manageHeadingRef = useRef<HTMLHeadingElement>(null);
+  const removedFromRef = useRef<string>(undefined);
   const imbueFlight = useSingleFlight<{
     userItemId: string;
     userCrystalItemId: string;
@@ -193,10 +208,26 @@ export default function OccupationCrafting({
     () => new Set(),
   );
 
+  // An item that keeps another crystal takes the focus itself, so the list stays in place.
+  // The panel's first heading names the running or started imbuement, or the way to a new one.
+  useEffect(() => {
+    if (removedImbuementIds.size === 0) return;
+    returnFocusRef.current =
+      document.getElementById(imbuedItemRowId(removedFromRef.current)) ??
+      manageHeadingRef.current ??
+      imbuePanelRef.current?.querySelector("h3") ??
+      null;
+  }, [removedImbuementIds]);
+
   // Clear the optimistic success marker only after authoritative inventory data contains the
   // exact imbuement. Until then it prevents stale cache data from exposing another imbue action.
   useEffect(() => {
     if (!committedImbue) return;
+    const heading = imbuePanelRef.current?.querySelector("h3") ?? null;
+    const returnTarget = returnFocusRef.current;
+    // Another confirmation may be open by now, whose button keeps its claim to the focus.
+    if (!returnTarget?.isConnected || startedRef.current?.contains(returnTarget))
+      returnFocusRef.current = heading;
     const committedTarget = userItems?.find(
       (userItem) => userItem.id === committedImbue.userItemId,
     );
@@ -205,6 +236,8 @@ export default function OccupationCrafting({
         (imbuement) => imbuement.imbuementItemId === committedImbue.imbuementItemId,
       )
     ) {
+      // The "Imbuement Started" heading leaves; the running imbuement's stands above it now.
+      if (startedRef.current?.contains(document.activeElement)) heading?.focus();
       setCommittedImbue(null);
     }
   }, [committedImbue, userItems]);
@@ -216,12 +249,8 @@ export default function OccupationCrafting({
     : null;
   const currentCraftingUserItemId = craftingStatus?.currentCraftingUserItemId;
 
-  // Derive crystals and imbuable items from user inventory
   const crystals = (userItems || []).filter(
-    (userItem) =>
-      userItem.item?.itemType === "CRYSTAL" &&
-      userItem.quantity > 0 &&
-      !userItem.isInAuction,
+    (userItem) => userItem.item?.itemType === "CRYSTAL" && userItem.quantity > 0,
   );
   const imbuableItems = (userItems || []).filter(
     (userItem) => userItem.item?.canBeImbued && userItem.quantity > 0,
@@ -241,82 +270,78 @@ export default function OccupationCrafting({
   const userCraftingRank = craftingStatus?.craftingRank || "NOVICE";
   const maxCrystalsPerItem = CRAFTING_MAX_IMBUED_ITEMS[userCraftingRank];
 
-  // Items still able to take a crystal, and items blocked only by the crafting rank
-  const imbueOptions = imbuableItems.map((userItem) => {
-    const itemMaxImbuements = userItem.item?.maxImbueNumber || 1;
-    const effectiveMaxImbuements = getEffectiveMaxImbuements(
-      userCraftingRank,
-      itemMaxImbuements,
-    );
-    const currentCrystals = finishedImbuements(userItem, now).length;
+  // What can be imbued, and why the rest cannot. The rank's limit shows until it is reached,
+  // then the item's own, which its reason explains.
+  const imbueOptions: ImbueOption[] = imbuableItems.map((userItem) => {
+    const imbuements = shownImbuements(userItem);
+    const itemLimit = userItem.item.maxImbueNumber || 1;
+    const rankLimit = getEffectiveMaxImbuements(userCraftingRank, itemLimit);
     return {
       userItem,
-      effectiveMaxImbuements,
-      currentCrystals,
-      canAddMoreCrystals: currentCrystals < effectiveMaxImbuements,
-      rankCapMessage: getImbuementRankCapMessage(
-        userCraftingRank,
-        itemMaxImbuements,
-        currentCrystals,
-      ),
+      imbuements,
+      limit: imbuements.length < rankLimit ? rankLimit : itemLimit,
+      reason: getImbueItemBlockReason(userItem, userCraftingRank, imbuements.length),
     };
   });
-  const openImbueOptions = imbueOptions.filter((option) => option.canAddMoreCrystals);
-  const rankCappedItems = imbueOptions.filter((option) => option.rankCapMessage);
-  const incoming = userData?.serviceRequests;
-  const craftService = getActiveServiceForSlot(incoming, "CRAFT", now);
-  const imbuingService = getActiveServiceForSlot(incoming, "IMBUE", now);
-  const isCraftSlotServing =
-    !!userData?.serviceCraftUntil && userData.serviceCraftUntil > now;
-  const imbueBlockedMessage = imbuingService
+  const chosenOption = imbueOptions.find(
+    ({ userItem, reason }) => userItem.id === chosenItemId && !reason,
+  );
+  const crystalOptions = chosenOption
+    ? crystals.map((userItem) => ({
+        userItem,
+        reason: getCrystalBlockReason(
+          userItem,
+          chosenOption.userItem.item,
+          chosenOption.imbuements.map((imbuement) => imbuement.imbuementItemId),
+          userCraftingRank,
+          userData ?? {},
+          now,
+        ),
+      }))
+    : [];
+  const chosenCrystal = crystalOptions.find(
+    ({ userItem, reason }) => userItem.id === chosenCrystalId && !reason,
+  )?.userItem;
+  const crystalMinutes =
+    chosenCrystal && CRAFTING_TIMES_MINS[userCraftingRank][chosenCrystal.item.rarity];
+  const hasRoomForCrystal = ({ imbuements, userItem }: ImbueOption) =>
+    imbuements.length <
+    getEffectiveMaxImbuements(userCraftingRank, userItem.item.maxImbueNumber || 1);
+  const statusNotice = userData ? getStatusBlockReason(userData, now) : null;
+  const imbueNotice = imbuingService
     ? "You can imbue items when the service request finishes."
-    : getImbueBlockedMessage(
+    : (getImbueBlockedMessage(
         userCraftingRank,
         imbuableItems.length,
-        openImbueOptions.length,
+        imbueOptions.filter(hasRoomForCrystal).length,
         crystals.length,
-      );
+      ) ??
+      statusNotice ??
+      (userData ? getImbueUserBlockReason(userData) : null));
 
-  const rankCapNotes = rankCappedItems.length > 0 && (
-    <div
-      className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
-      data-testid="imbue-rank-cap-notes"
-    >
-      <p className="mb-1 flex items-center gap-2 font-medium text-sm">
-        <Info className="h-4 w-4" />
-        Limited by your crafting rank
-      </p>
-      <ul className="space-y-1 text-sm">
-        {rankCappedItems.map(({ userItem, rankCapMessage }) => (
-          <li key={userItem.id}>
-            <strong>{userItem.item?.name || "Unknown"}</strong>: {rankCapMessage}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  // A confirmation that can no longer show is dropped, so it does not come back by itself.
+  const canConfirmImbue =
+    !!chosenCrystal && !imbueNotice && !activeImbuingItem && !committedImbue;
+  if (chosenCrystalId && !canConfirmImbue) setChosenCrystalId(undefined);
+
+  const imbuedItems = (userItems || [])
+    .map((userItem) => ({ userItem, imbuements: shownImbuements(userItem) }))
+    .filter(({ imbuements }) => imbuements.length > 0);
 
   // Guard
   if (userData?.occupation !== "CRAFTING") return null;
 
   /** Submit the captured item/crystal pair once and retain its committed success marker. */
   const handleImbueItem = async () => {
-    if (
-      committedImbue ||
-      !selectedImbuableItem ||
-      !selectedCrystalUserItem ||
-      !selectedCrystalUserItem.itemId
-    ) {
-      return;
-    }
+    if (committedImbue || !chosenOption || !chosenCrystal) return;
 
     // Capture the exact target and crystal for the whole request.
     const request = {
-      userItemId: selectedImbuableItem.id,
-      userCrystalItemId: selectedCrystalUserItem.id,
-      crystalItemId: selectedCrystalUserItem.itemId,
-      targetName: selectedImbuableItem.item?.name || "item",
-      crystalName: selectedCrystalUserItem.item?.name || "crystal",
+      userItemId: chosenOption.userItem.id,
+      userCrystalItemId: chosenCrystal.id,
+      crystalItemId: chosenCrystal.itemId,
+      targetName: chosenOption.userItem.item.name,
+      crystalName: chosenCrystal.item.name,
     };
 
     await imbueFlight.run(request, async () => {
@@ -339,9 +364,8 @@ export default function OccupationCrafting({
           targetName: request.targetName,
           crystalName: request.crystalName,
         });
-        setIsImbueModalOpen(false);
-        setSelectedImbuableItem(undefined);
-        setSelectedCrystalUserItem(undefined);
+        setChosenItemId(undefined);
+        setChosenCrystalId(undefined);
         void Promise.allSettled([
           utils.item.getUserItems.invalidate(),
           utils.profile.getSidebarTimers.invalidate(),
@@ -375,6 +399,7 @@ export default function OccupationCrafting({
         // Hide only the committed imbuement before any refresh. The marker deliberately survives
         // stale inventory results, so the destructive action cannot reappear after the server has
         // already removed it; sibling items and imbuements remain available.
+        removedFromRef.current = request.userItemId;
         setRemovedImbuementIds((current) => {
           const next = new Set(current);
           next.add(request.userItemImbuementId);
@@ -411,11 +436,13 @@ export default function OccupationCrafting({
   const imbueSummary = imbueTarget ? `Imbuing ${imbueTarget}` : undefined;
 
   const { itemsNeedingRepair, totalCost } = calcRepairAllCost(userItems);
+  const unreachableNote = unreachableDamageNote(userItems);
   const count = itemsNeedingRepair.length;
   const itemLabel = `${count} item${count === 1 ? "" : "s"}`;
   const canAffordRepair = userData.money >= totalCost;
   const isRepairPending = repairItem.isPending || repairAll.isPending;
-  const isRepairAllDisabled = !count || !canAffordRepair || isRepairPending;
+  const isRepairAllDisabled =
+    !count || !canAffordRepair || isRepairPending || !!statusNotice;
   const repairStatus = !userItems
     ? hasInventoryError
       ? "Inventory unavailable"
@@ -425,6 +452,7 @@ export default function OccupationCrafting({
       : undefined;
   const unavailableReason =
     repairStatus ??
+    statusNotice ??
     (!canAffordRepair
       ? `You need ${totalCost.toLocaleString()} ryo to repair all items`
       : undefined);
@@ -623,368 +651,184 @@ export default function OccupationCrafting({
           collapsible
           keepMounted
         >
-          <div className="space-y-4 py-3">
+          <div ref={imbuePanelRef} className="space-y-4 py-3">
             {/* Current Imbuing */}
             {activeImbuement && activeImbuingItem && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Gem className="h-5 w-5" />
-                    Currently Imbuing
-                    {activeImbuement?.craftingFinishedAt && (
-                      <span className="font-normal text-muted-foreground text-sm">
-                        (
-                        <Countdown
-                          targetDate={activeImbuement.craftingFinishedAt}
-                          timeDiff={timeDiff}
-                          onEndShow="Ready!"
-                          onFinish={() => {
-                            void utils.item.getUserItems.invalidate();
-                          }}
-                        />
-                        )
-                      </span>
-                    )}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex flex-col gap-4">
-                    <p className="text-muted-foreground text-sm">
-                      You can imbue one item at a time. Imbueable Items comes back when
-                      this one finishes.
-                    </p>
-                    <ItemWithEffects
-                      item={{
-                        ...activeImbuingItem.item,
-                        imbuements: activeImbuingItem.imbuements.map((i) => i.item),
+              <section aria-label="Currently Imbuing" className="space-y-2">
+                <h3 tabIndex={-1} className={SECTION_HEADING}>
+                  Currently Imbuing{" "}
+                  <span className="text-muted-foreground text-sm font-normal">
+                    (
+                    <Countdown
+                      targetDate={activeImbuement.craftingFinishedAt}
+                      timeDiff={timeDiff}
+                      onEndShow="Ready!"
+                      onFinish={() => {
+                        void utils.item.getUserItems.invalidate();
                       }}
-                      key={activeImbuingItem.id}
                     />
-                    {canFinishInstantly && activeImbuement && (
-                      <Button
-                        onClick={() =>
-                          finishImbuingImmediatelyMutation.mutate({
-                            userItemImbuementId: activeImbuement.id,
-                          })
-                        }
-                        disabled={finishImbuingImmediatelyMutation.isPending}
-                        loading={finishImbuingImmediatelyMutation.isPending}
-                        variant="outline"
-                        size="sm"
-                        className="w-fit"
-                      >
-                        <Zap className="mr-2 h-4 w-4" />
-                        Instant Finish (Staff)
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
+                    )
+                  </span>
+                </h3>
+                <p className="text-muted-foreground text-sm">
+                  You can imbue one item at a time. You can choose the next one when
+                  this one finishes.
+                </p>
+                <OwnedItemRow
+                  userItem={activeImbuingItem}
+                  imbuements={shownImbuements(activeImbuingItem)}
+                >
+                  <span>Adding {activeImbuement.item.name}.</span>
+                </OwnedItemRow>
+                {canFinishInstantly && (
+                  <Button
+                    onClick={() =>
+                      finishImbuingImmediatelyMutation.mutate({
+                        userItemImbuementId: activeImbuement.id,
+                      })
+                    }
+                    disabled={finishImbuingImmediatelyMutation.isPending}
+                    loading={finishImbuingImmediatelyMutation.isPending}
+                    variant="outline"
+                    size="sm"
+                    className="w-fit"
+                  >
+                    <Zap className="mr-2 h-4 w-4" />
+                    Instant Finish (Staff)
+                  </Button>
+                )}
+              </section>
             )}
 
             {/* Imbue New Item */}
-            {!activeImbuingItem && !activeImbuement && !committedImbue && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Gem className="h-5 w-5" />
-                    Imbueable Items
-                    <Badge variant="outline" className="ml-auto">
-                      {capitalizeFirstLetter(userCraftingRank)} rank: up to{" "}
-                      {maxCrystalsPerItem} per item
-                    </Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-4">
-                    {imbueBlockedMessage ? (
-                      <>
-                        <p
-                          className="text-muted-foreground text-sm"
-                          data-testid="imbue-blocked-message"
-                        >
-                          {imbueBlockedMessage}
-                        </p>
-                        {maxCrystalsPerItem > 0 && rankCapNotes}
-                      </>
-                    ) : (
-                      <>
-                        <div>
-                          <h4 className="mb-2 font-medium">Select Item to Imbue</h4>
-                          <ActionSelector
-                            items={openImbueOptions.map(
-                              ({
-                                userItem,
-                                currentCrystals,
-                                effectiveMaxImbuements,
-                              }) => ({
-                                id: userItem.id,
-                                name: `${userItem.item?.name || "Unknown"} (${currentCrystals}/${effectiveMaxImbuements} crystals)`,
-                                image: userItem.item?.image || "",
-                                rarity: userItem.item?.rarity || "COMMON",
-                                type: "item" as const,
-                                effects: userItem.item?.effects || [],
-                                hidden: false,
-                              }),
-                            )}
-                            selectedId={selectedImbuableItem?.id}
-                            showBgColor={false}
-                            showLabels={true}
-                            onClick={(id) => {
-                              const item = imbuableItems.find((item) => item.id === id);
-                              setSelectedImbuableItem(
-                                item === selectedImbuableItem ? undefined : item,
-                              );
-                              setSelectedCrystalUserItem(undefined);
-                            }}
-                          />
-                          {rankCapNotes}
-                        </div>
-
-                        {selectedImbuableItem && (
-                          <div>
-                            <h4 className="mb-2 font-medium">Select Crystal</h4>
-                            <p className="mb-2 text-muted-foreground text-sm">
-                              Only crystals compatible with{" "}
-                              <strong>{selectedImbuableItem.item?.itemType}</strong>{" "}
-                              items are shown. PvE-only crystals require a PvE-only
-                              item.
-                            </p>
-                            <ActionSelector
-                              items={crystals
-                                .filter((userItem) => {
-                                  const crystal = userItem.item;
-                                  if (!crystal) return false;
-                                  if (
-                                    crystal.battleUsageType === "PVE" &&
-                                    selectedImbuableItem.item?.battleUsageType !== "PVE"
-                                  ) {
-                                    return false;
-                                  }
-
-                                  const alreadyOnItem =
-                                    selectedImbuableItem.imbuements?.some(
-                                      (imb) => imb.imbuementItemId === crystal.id,
-                                    );
-                                  if (alreadyOnItem) return false;
-
-                                  // If crystal has no target types specified, it can be used on any item
-                                  if (!crystal.crystalTargetTypes) {
-                                    return true;
-                                  }
-
-                                  // Check if the target item type matches the crystal's allowed type
-                                  return (
-                                    crystal.crystalTargetTypes ===
-                                    selectedImbuableItem.item?.itemType
-                                  );
-                                })
-                                .map((userItem) => ({
-                                  id: userItem.id,
-                                  name: userItem.item?.name || "Unknown",
-                                  image: userItem.item?.image || "",
-                                  rarity: userItem.item?.rarity || "COMMON",
-                                  type: "item" as const,
-                                  effects: userItem.item?.effects || [],
-                                  hidden: false,
-                                }))}
-                              selectedId={selectedCrystalUserItem?.id}
-                              showBgColor={false}
-                              showLabels={true}
-                              onClick={(id) => {
-                                const crystal = crystals.find((item) => item.id === id);
-                                setSelectedCrystalUserItem(
-                                  crystal === selectedCrystalUserItem
-                                    ? undefined
-                                    : crystal,
-                                );
-                                if (crystal && crystal !== selectedCrystalUserItem) {
-                                  setIsImbueModalOpen(true);
-                                }
-                              }}
-                            />
-                          </div>
-                        )}
-
-                        {isImbueModalOpen &&
-                          selectedImbuableItem &&
-                          selectedCrystalUserItem && (
-                            <Modal
-                              title="Imbue Item"
-                              proceed_label="Imbue Item"
-                              proceed_loading_label="Imbuing"
-                              isOpen={isImbueModalOpen}
-                              setIsOpen={setIsImbueModalOpen}
-                              isLoading={imbueFlight.isPending}
-                              keepOpenOnAccept
-                              proceedDisabled={committedImbue !== null}
-                              onAccept={() => void handleImbueItem()}
-                              confirmClassName="bg-purple-600 text-white hover:bg-purple-700"
-                            >
-                              <div className="space-y-4">
-                                <div>
-                                  <h4 className="mb-2 font-semibold text-sm">
-                                    Target Item
-                                  </h4>
-                                  {selectedImbuableItem.item && (
-                                    <ItemWithEffects
-                                      item={{
-                                        ...selectedImbuableItem.item,
-                                        imbuements: shownImbuements(
-                                          selectedImbuableItem,
-                                        ).map((i) => i.item),
-                                      }}
-                                    />
-                                  )}
-                                </div>
-                                <div>
-                                  <h4 className="mb-2 font-semibold text-sm">
-                                    Crystal
-                                  </h4>
-                                  {selectedCrystalUserItem.item && (
-                                    <ItemWithEffects
-                                      item={selectedCrystalUserItem.item}
-                                    />
-                                  )}
-                                </div>
-                                <div className="rounded-lg bg-slate-100 p-3 dark:bg-slate-800">
-                                  <p className="text-muted-foreground text-sm">
-                                    This will permanently imbue your{" "}
-                                    {selectedImbuableItem.item?.name} with the effects
-                                    of {selectedCrystalUserItem.item?.name}. The crystal
-                                    will be consumed in the process.
-                                  </p>
-                                </div>
-                              </div>
-                            </Modal>
+            {!activeImbuingItem && !committedImbue && (
+              <section aria-label="Imbue an item" className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 tabIndex={-1} className={SECTION_HEADING}>
+                    Imbue an item
+                  </h3>
+                  <Badge variant="outline">
+                    {capitalizeFirstLetter(userCraftingRank)} rank: up to{" "}
+                    {maxCrystalsPerItem} per item
+                  </Badge>
+                </div>
+                {userItems ? (
+                  <ImbueSteps
+                    // At a rank without imbuing the notice says it for every item at once.
+                    items={maxCrystalsPerItem > 0 ? imbueOptions : []}
+                    chosen={chosenOption}
+                    crystals={crystalOptions}
+                    notice={imbueNotice}
+                    onChoose={setChosenItemId}
+                    onImbue={(crystalUserItemId, opener) => {
+                      returnFocusRef.current = opener;
+                      setChosenCrystalId(crystalUserItemId);
+                    }}
+                  />
+                ) : (
+                  <p role="status" className="text-muted-foreground text-sm">
+                    {hasInventoryError ? "Inventory unavailable" : "Loading inventory"}
+                  </p>
+                )}
+                {chosenOption && chosenCrystal && !imbueNotice && (
+                  <Modal
+                    title="Imbue Item"
+                    proceed_label="Imbue Item"
+                    proceed_loading_label="Imbuing"
+                    isOpen
+                    setIsOpen={(open) => {
+                      if (!open) setChosenCrystalId(undefined);
+                    }}
+                    returnFocusRef={returnFocusRef}
+                    guardsSecondPress
+                    className="md:max-w-lg"
+                    // The rows reach this far past their column.
+                    bodyClassName="-mx-[8px] px-[8px]"
+                    isLoading={imbueFlight.isPending}
+                    keepOpenOnAccept
+                    onAccept={() => void handleImbueItem()}
+                  >
+                    <ItemRow item={chosenOption.userItem.item} artClassName={LARGE_ART}>
+                      {chosenOption.imbuements.length > 0 && (
+                        <span className="text-muted-foreground">
+                          Already has{" "}
+                          {formatConjunctionList(
+                            chosenOption.imbuements.map(({ item }) => item.name),
                           )}
-                      </>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
+                        </span>
+                      )}
+                    </ItemRow>
+                    <ItemRow item={chosenCrystal.item} artClassName={LARGE_ART}>
+                      {effectRows(
+                        chosenCrystal.item.effects,
+                        chosenOption.userItem.level,
+                        chosenOption.userItem.item,
+                      ).map((row) => {
+                        const { title, text } = effectText(
+                          row,
+                          getPreferredDamageElement(userData),
+                        );
+                        return (
+                          <span key={row.key} className="text-muted-foreground">
+                            <b className="text-foreground">{title}</b>
+                            {text && `: ${text}`}
+                          </span>
+                        );
+                      })}
+                    </ItemRow>
+                    <p className="text-muted-foreground text-sm">
+                      This permanently adds the effects of {chosenCrystal.item.name} to
+                      your {chosenOption.userItem.item.name} and uses up the crystal. It
+                      takes {crystalMinutes} minutes, and nothing else can be imbued
+                      meanwhile.
+                    </p>
+                  </Modal>
+                )}
+              </section>
             )}
 
             {committedImbue && (
-              <Card aria-busy="true">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Gem className="h-5 w-5" />
-                    Imbuement Started
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className="text-muted-foreground text-sm"
-                  >
-                    {committedImbue.targetName} is being imbued with{" "}
-                    {committedImbue.crystalName}. Updating your inventory…
-                  </p>
-                </CardContent>
-              </Card>
+              <section ref={startedRef} aria-busy="true" className="space-y-2">
+                <h3 tabIndex={-1} className={SECTION_HEADING}>
+                  Imbuement Started
+                </h3>
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="text-muted-foreground text-sm"
+                >
+                  {committedImbue.targetName} is being imbued with{" "}
+                  {committedImbue.crystalName}. Updating your inventory…
+                </p>
+              </section>
             )}
 
-            {/* Manage Existing Imbuements */}
-            {(() => {
-              const itemsWithImbuements = (userItems || []).filter(
-                (userItem) => shownImbuements(userItem).length > 0,
-              );
-
-              return itemsWithImbuements.length > 0 ? (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Star className="h-5 w-5" />
-                      Manage Existing Imbuements
-                      <Badge variant="outline" className="ml-auto">
-                        {itemsWithImbuements.length} item
-                        {itemsWithImbuements.length !== 1 ? "s" : ""}
-                      </Badge>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-4">
-                      {itemsWithImbuements.map((userItem) => (
-                        <div key={userItem.id} className="rounded-lg border p-4">
-                          <div className="mb-3 flex items-center gap-3">
-                            <ContentImage
-                              image={userItem.item?.image || ""}
-                              alt={userItem.item?.name || "Unknown"}
-                              className="h-12 w-12"
-                            />
-                            <div>
-                              <h4 className="font-semibold">{userItem.item?.name}</h4>
-                              {(() => {
-                                const done = shownImbuements(userItem).length;
-                                return (
-                                  <p className="text-muted-foreground text-sm">
-                                    {done} imbuement{done !== 1 ? "s" : ""}
-                                  </p>
-                                );
-                              })()}
-                            </div>
-                          </div>
-                          <ItemWithEffects
-                            item={{
-                              ...userItem.item,
-                              imbuements: shownImbuements(userItem).map((i) => i.item),
-                            }}
-                          />
-                          {/* Imbuements with remove buttons */}
-                          {userItem.imbuements.length > 0 && (
-                            <div className="mt-3 rounded-lg bg-purple-100 p-3">
-                              <h4 className="mb-2 font-semibold text-purple-800">
-                                Imbuements
-                              </h4>
-                              <div className="space-y-2">
-                                {shownImbuements(userItem).map((imbuement) => (
-                                  <div
-                                    key={imbuement.id}
-                                    className="flex items-center justify-between rounded bg-card p-2 text-card-foreground"
-                                  >
-                                    <div className="flex items-center space-x-2">
-                                      <ContentImage
-                                        image={imbuement.item.image}
-                                        alt={imbuement.item.name}
-                                        className="h-8 w-8"
-                                      />
-                                      <span className="font-medium">
-                                        {imbuement.item.name}
-                                      </span>
-                                    </div>
-                                    <Button
-                                      variant="destructive"
-                                      size="sm"
-                                      disabled={
-                                        pendingRemoveImbuement?.userItemImbuementId ===
-                                        imbuement.id
-                                      }
-                                      onClick={() => {
-                                        setRemoveImbuementTarget({
-                                          userItemId: userItem.id,
-                                          userItemImbuementId: imbuement.id,
-                                          targetName: userItem.item?.name || "item",
-                                          crystalName: imbuement.item.name,
-                                          returnsCrystal: !userItem.item?.canBeImbued,
-                                        });
-                                      }}
-                                    >
-                                      Remove
-                                    </Button>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              ) : null;
-            })()}
+            {imbuedItems.length > 0 && (
+              <section aria-label="Manage imbuements" className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 ref={manageHeadingRef} tabIndex={-1} className={SECTION_HEADING}>
+                    Manage imbuements
+                  </h3>
+                  <Badge variant="outline">
+                    {imbuedItems.length} item{imbuedItems.length === 1 ? "" : "s"}
+                  </Badge>
+                </div>
+                <ImbuedItems
+                  items={imbuedItems}
+                  pendingId={pendingRemoveImbuement?.userItemImbuementId}
+                  onRemove={(userItem, imbuement, opener) => {
+                    returnFocusRef.current = opener;
+                    setRemoveImbuementTarget({
+                      userItemId: userItem.id,
+                      userItemImbuementId: imbuement.id,
+                      targetName: userItem.item.name,
+                      crystalName: imbuement.item.name,
+                      returnsCrystal: !userItem.item.canBeImbued,
+                    });
+                  }}
+                />
+              </section>
+            )}
 
             <Modal
               id="remove-imbuement-confirmation"
@@ -997,7 +841,9 @@ export default function OccupationCrafting({
               }}
               proceed_label="Remove"
               proceed_loading_label="Removing"
-              confirmClassName="bg-red-600 text-white hover:bg-red-700"
+              tone="destructive"
+              returnFocusRef={returnFocusRef}
+              guardsSecondPress
               isLoading={removeImbuementFlight.isPending}
               keepOpenOnAccept
               onAccept={() => void handleRemoveImbuement()}
@@ -1014,7 +860,7 @@ export default function OccupationCrafting({
                       to your inventory.
                     </p>
                   ) : (
-                    <p className="font-medium text-red-700 text-sm">
+                    <p className="text-destructive text-sm font-medium dark:text-red-400">
                       This cannot be undone. The crystal will be destroyed and will not
                       be returned to your inventory.
                     </p>
@@ -1038,73 +884,38 @@ export default function OccupationCrafting({
           onClick={setOpenRepair}
           collapsible
         >
-          {count > 0 ? (
-            <Card className="my-3">
-              <CardHeader>
-                <CardDescription>
+          <div className="space-y-3 py-3">
+            {count > 0 ? (
+              <>
+                {statusNotice && (
+                  <p className="text-muted-foreground">{statusNotice}</p>
+                )}
+                <p className="text-muted-foreground text-sm">
                   Total repair cost: {totalCost.toLocaleString()} ryo.
                   {!canAffordRepair &&
                     ` You have ${userData.money.toLocaleString()} ryo.`}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {itemsNeedingRepair.map((userItem) => {
-                    const repairCost = calcItemRepairCost(userItem);
-                    const durabilityPercent = Math.round(
-                      (userItem.durability / userItem.item.maxDurability) * 100,
-                    );
-                    return (
-                      <div key={userItem.id} className="rounded-lg border p-4">
-                        <div className="mb-3 flex items-center gap-3">
-                          <ContentImage
-                            image={userItem.item?.image || ""}
-                            alt={userItem.item?.name || "Unknown"}
-                            className="h-12 w-12"
-                          />
-                          <div className="flex-1">
-                            <h4 className="font-semibold">{userItem.item?.name}</h4>
-                            <p className="text-muted-foreground text-sm">
-                              Durability: {userItem.durability} /{" "}
-                              {userItem.item.maxDurability} ({durabilityPercent}%)
-                            </p>
-                          </div>
-                        </div>
-                        <ItemWithEffects
-                          item={{
-                            ...userItem.item,
-                            imbuements: finishedImbuementItems(userItem, now),
-                            curDurability: userItem.durability,
-                          }}
-                        />
-                        <div className="mt-3 flex items-center justify-between">
-                          <div className="text-sm">
-                            <span className="font-medium">Repair Cost: </span>
-                            <span className="text-green-600">
-                              {repairCost.toLocaleString()} ryo
-                            </span>
-                          </div>
-                          <Button
-                            variant="info"
-                            onClick={() =>
-                              repairItem.mutate({ userItemId: userItem.id })
-                            }
-                            disabled={isRepairPending}
-                            loading={repairItem.isPending}
-                          >
-                            <Wrench className="mr-2 h-4 w-4" />
-                            Repair
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <p className="text-muted-foreground py-3 text-sm">{repairStatus}</p>
-          )}
+                </p>
+                <RepairList
+                  items={itemsNeedingRepair.map((userItem) => ({
+                    userItem,
+                    imbuements: shownImbuements(userItem),
+                  }))}
+                  money={userData.money}
+                  isBusy={isRepairPending}
+                  isBlocked={!!statusNotice}
+                  pendingId={
+                    repairItem.isPending ? repairItem.variables?.userItemId : undefined
+                  }
+                  onRepair={(userItemId) => repairItem.mutate({ userItemId })}
+                />
+              </>
+            ) : (
+              <p className="text-muted-foreground text-sm">{repairStatus}</p>
+            )}
+            {unreachableNote && (
+              <p className="text-muted-foreground text-sm">{unreachableNote}</p>
+            )}
+          </div>
         </Accordion>
 
         <CraftingInfoCard />
@@ -1157,6 +968,12 @@ export default function OccupationCrafting({
     </>
   );
 }
+
+/** How often the reasons that end by themselves are checked again. */
+const NOTICE_CLOCK_MS = 5_000;
+
+/** Headings of the Imbue panel, which take the focus after an action. */
+const SECTION_HEADING = "text-lg font-bold outline-none";
 
 /** Crafting rank experience ranges, rarity times and the crafting rules. */
 const CraftingInfoCard = () => (
@@ -1215,6 +1032,27 @@ const CraftingInfoCard = () => (
     </CardContent>
   </Card>
 );
+
+/**
+ * Damaged items a repair skips because of where they are: in storage, or reserved for an
+ * auction or trade.
+ */
+const unreachableDamageNote = (userItems: UserItemWithRelations[] = []) => {
+  const skipped = userItems.filter(
+    (userItem) =>
+      !needsInventoryRepair(userItem) &&
+      needsInventoryRepair({ ...userItem, storedAtHome: false, isInAuction: false }),
+  );
+  const reserved = skipped.filter(({ isInAuction }) => isInAuction).length;
+  const stored = skipped.length - reserved;
+  const notes = [
+    stored > 0 &&
+      `${stored} damaged item${stored === 1 ? " is" : "s are"} in storage: take ${stored === 1 ? "it" : "them"} out to repair ${stored === 1 ? "it" : "them"}.`,
+    reserved > 0 &&
+      `${reserved} damaged item${reserved === 1 ? " is" : "s are"} reserved for an auction or trade and cannot be repaired now.`,
+  ];
+  return notes.filter(Boolean).join(" ");
+};
 
 type ImbuementRemoval = {
   userItemId: string;
