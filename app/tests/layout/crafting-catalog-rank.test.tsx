@@ -4,6 +4,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   setSystemTime,
   vi,
 } from "bun:test";
@@ -12,11 +13,16 @@ import type { ComponentProps } from "react";
 import * as client from "@/app/_trpc/client";
 import type { ItemRarity } from "@/drizzle/constants";
 import type { UserItemWithRelations } from "@/drizzle/schema";
-import * as contentImage from "@/layout/ContentImage";
 import { CraftingCatalog } from "@/layout/CraftingCatalog";
+import * as modal from "@/layout/Modal";
 import type { UserWithRelations } from "@/routers/profile";
-import * as userContext from "@/utils/UserContext";
 import { DecreaseCraftingTime } from "@/validators/combat";
+import {
+  flushRadixFocus,
+  installBrowserGlobals,
+  restoreBrowserGlobals,
+} from "../setup/browserGlobals";
+import { stopClocks, waitOutSecondPress } from "../setup/secondPress";
 import { mockUserContextValue } from "../setup/userContext";
 import { stubCraftingCatalog } from "./helpers/craftingCatalog";
 
@@ -29,7 +35,7 @@ const makeItem = (rarity: ItemRarity) =>
   ({
     id: `blade-${rarity}`,
     name: `${rarity} blade`,
-    image: "",
+    image: "/blade.webp",
     itemType: "WEAPON",
     rarity,
     effects: [],
@@ -60,8 +66,7 @@ const renderCatalog = (rarity: ItemRarity, userData = apprentice) => {
       isQueueFull={false}
     />,
   );
-  fireEvent.click(view.getByText("Weapons"));
-  fireEvent.click(view.getByRole("button", { name: `${rarity} blade` }));
+  fireEvent.click(view.getByRole("button", { name: new RegExp(`^${rarity} blade`) }));
   return view;
 };
 
@@ -72,9 +77,11 @@ describe("CraftingCatalog crafting rank gate", () => {
     stubCraftingCatalog();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
     vi.useRealTimers();
+    await flushRadixFocus();
+    restoreBrowserGlobals();
     setSystemTime();
     vi.restoreAllMocks();
   });
@@ -119,7 +126,7 @@ describe("CraftingCatalog crafting rank gate", () => {
     const view = renderCatalog("COMMON", userData);
     const duration = () =>
       view.getByText("Total Crafting Time:").parentElement?.textContent;
-    expect(duration()).toBe("Total Crafting Time:60m");
+    expect(duration()).toBe("Total Crafting Time:1h");
     act(() => {
       vi.advanceTimersByTime(6000);
     });
@@ -192,13 +199,37 @@ describe("CraftingCatalog crafting rank gate", () => {
     const item = makeItem("COMMON");
     item.craftingRequirements[0]!.quantity = 11;
     view.rerender(<CraftingCatalog {...props} craftableItems={[item]} />);
-    expect(view.getByText("11x Material")).toBeTruthy();
+    expect(view.getByText("Have 10 of 11")).toBeTruthy();
+    expect(view.getByText("1 missing")).toBeTruthy();
     const button = view.getByRole("button", { name: "Missing Materials" });
     expect((button as HTMLButtonElement).disabled).toBe(true);
 
     view.rerender(<CraftingCatalog {...props} craftableItems={[]} />);
     expect(view.queryByText("Required Materials")).toBeNull();
-    expect(view.getByPlaceholderText("Search by name or material...")).toBeTruthy();
+    expect(
+      view.getByRole("searchbox", { name: "Search recipes by name or material" }),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    { hasInventoryError: false, label: "Loading inventory" },
+    { hasInventoryError: true, label: "Inventory unavailable" },
+  ])("does not call materials missing while they are unknown: $label", (state) => {
+    const view = render(
+      <CraftingCatalog
+        craftableItems={[makeItem("COMMON")]}
+        userItems={undefined}
+        hasInventoryError={state.hasInventoryError}
+        userData={apprentice}
+        isBusy={false}
+        isQueueFull={false}
+      />,
+    );
+    fireEvent.click(view.getByRole("button", { name: /^COMMON blade/ }));
+    expect(view.getByLabelText(/^Batches/)).toBeTruthy();
+    expect(view.queryByText(/Max:/)).toBeNull();
+    const button = view.getByRole("button", { name: state.label });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("updates an open recipe across server-time bonus expiry with unchanged profile data", () => {
@@ -219,8 +250,7 @@ describe("CraftingCatalog crafting rank gate", () => {
       isQueueFull: false,
     };
     const view = render(<CraftingCatalog {...props} />);
-    fireEvent.click(view.getByText("Weapons"));
-    fireEvent.click(view.getByRole("button", { name: "COMMON blade" }));
+    fireEvent.click(view.getByRole("button", { name: /^COMMON blade/ }));
     expect(view.getByText("Total Crafting Time:").parentElement?.textContent).toBe(
       "Total Crafting Time:51m",
     );
@@ -228,7 +258,7 @@ describe("CraftingCatalog crafting rank gate", () => {
     now += 6000;
     view.rerender(<CraftingCatalog {...props} />);
     expect(view.getByText("Total Crafting Time:").parentElement?.textContent).toBe(
-      "Total Crafting Time:60m",
+      "Total Crafting Time:1h",
     );
     expect(view.getByText("+1000 EXP")).toBeTruthy();
     expect(
@@ -237,53 +267,74 @@ describe("CraftingCatalog crafting rank gate", () => {
     ).toBe(false);
   });
 
-  it("lets players select a cosmetic recipe counted under Items", () => {
+  it("opens a recipe of any item type straight from the page", () => {
     const view = render(
       <CraftingCatalog
-        craftableItems={[{ ...makeItem("COMMON"), itemType: "COSMETIC" }]}
+        craftableItems={[
+          { ...makeItem("COMMON"), itemType: "COSMETIC" },
+          { ...makeItem("RARE") },
+        ]}
         userItems={userItems}
         userData={apprentice}
         isBusy={false}
         isQueueFull={false}
       />,
     );
-    expect(view.getByText("1 recipe").parentElement).toBe(
-      view.getByText("Items").parentElement,
-    );
-    fireEvent.click(view.getByText("Items"));
-    fireEvent.click(view.getByRole("button", { name: "COMMON blade" }));
+    fireEvent.click(view.getByRole("button", { name: "Cosmetics, 1" }));
+    expect(view.queryByRole("button", { name: /^RARE blade/ })).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: /^COMMON blade/ }));
     expect(view.getByRole("button", { name: "Start Crafting" })).toBeTruthy();
   });
 
-  it("keeps a rarity-framed material icon inside its own row", () => {
-    vi.spyOn(contentImage, "default").mockImplementation(({ alt }) => (
-      <span>{alt} art</span>
-    ));
-    const material = {
-      id: "material",
-      name: "Sun Petal",
-      rarity: "RARE",
-      image: "https://example.com/sun-petal.png",
-    };
-    const item = makeItem("COMMON");
-    item.craftingRequirements = [
-      { quantity: 1, requirementItemId: material.id, requirementItem: material },
-    ] as unknown as CraftableItem["craftingRequirements"];
-    const view = render(
-      <CraftingCatalog
-        craftableItems={[item]}
-        userItems={userItems}
-        userData={apprentice}
-        isBusy={false}
-        isQueueFull={false}
-      />,
+  it("opens on the title and ignores the rest of the press that opened it", () => {
+    installBrowserGlobals();
+    stopClocks();
+    const mutate = vi.fn();
+    Object.assign(client.api.occupation, {
+      craftItem: { useMutation: () => ({ mutate, isPending: false }) },
+    });
+    (modal.default as Mock<typeof modal.default>).mockRestore();
+    const view = renderCatalog("COMMON");
+    const focused = document.activeElement!;
+    expect(focused).toBe(
+      view.getByRole("heading", { name: "Recipe Details: COMMON blade" }),
     );
-    fireEvent.click(view.getByText("Weapons"));
-    fireEvent.click(view.getByRole("button", { name: item.name }));
+    expect(focused.textContent).toBe("Recipe Details");
+    const start = view.getByRole("button", { name: "Start Crafting" });
+    fireEvent.click(start);
+    fireEvent.keyDown(focused, { key: "Enter" });
+    waitOutSecondPress();
+    fireEvent.keyDown(focused, { key: "Enter", repeat: true });
+    expect(mutate).not.toHaveBeenCalled();
+    view.getByLabelText(/^Batches/).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    expect(mutate).toHaveBeenCalledTimes(1);
+  });
 
-    // ContentImage positions its art absolutely over the rarity frame.
-    const wrapper = view.getByText("Sun Petal art").parentElement;
-    expect(wrapper?.className).toContain("relative");
-    expect(wrapper?.className).toContain("h-8 w-8");
+  it("moves the focus to the message once the craft has started", () => {
+    let succeed = (_result: object, _input: object, _context: object) => {};
+    Object.assign(client.api.occupation, {
+      craftItem: {
+        useMutation: ({ onSuccess }: { onSuccess: typeof succeed }) => {
+          succeed = onSuccess;
+          return { mutate: vi.fn(), isPending: false };
+        },
+      },
+    });
+    mockUserContextValue({ timeDiff: 0, updateUser: vi.fn(async () => {}) } as never);
+    const view = renderCatalog("COMMON");
+    const target = () =>
+      (modal.default as Mock<typeof modal.default>).mock.lastCall![0].returnFocusRef
+        ?.current;
+    expect(target()?.textContent).toContain("COMMON blade");
+    act(() =>
+      succeed(
+        { success: true, message: "Crafting has begun" },
+        {},
+        { user: 1, craft: 1 },
+      ),
+    );
+    expect(view.queryByText("Required Materials")).toBeNull();
+    expect(target()?.textContent).toBe("Crafting has begun");
   });
 });

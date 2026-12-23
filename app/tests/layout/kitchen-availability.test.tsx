@@ -32,14 +32,14 @@ describe("Kitchen recipe availability", () => {
     vi.spyOn(activeBuffs, "ActiveTimedBuffs").mockImplementation(() => null);
     vi.spyOn(timedQueue, "TimedQueue").mockImplementation(() => null);
     vi.spyOn(modal, "default").mockImplementation(
-      ({ children, isOpen, proceed_label, proceedDisabled }) =>
+      ({ children, isOpen, titleLabel, proceed_label, proceedDisabled }) =>
         isOpen ? (
-          <div>
+          <section aria-label={titleLabel}>
             {children}
             <button type="button" disabled={proceedDisabled}>
               {proceed_label}
             </button>
-          </div>
+          </section>
         ) : null,
     );
   });
@@ -62,6 +62,7 @@ describe("Kitchen recipe availability", () => {
         name: "Rice Bowl",
         description: "A warm bowl of rice.",
         rarity: "COMMON",
+        itemType: "MEAL",
         cookingMinLevel: 1,
         cookingTimeSeconds: 60,
         cookingOutputQuantity: 1,
@@ -102,10 +103,20 @@ describe("Kitchen recipe availability", () => {
       expect(card.textContent).toContain(label);
       fireEvent.click(card);
       expect(
+        view.getByRole("region", { name: "Recipe Details: Rice Bowl" }),
+      ).toBeTruthy();
+      expect(
         (view.getByRole("button", { name: "Start cooking" }) as HTMLButtonElement)
           .disabled,
       ).toBe(disabled);
       if (disabled) expect(view.getAllByText(label)).toHaveLength(2);
+      expect(view.getByText("Cooking level:").parentElement?.textContent).toBe(
+        "Cooking level:1",
+      );
+      if (requirements) {
+        expect(view.getByText(`Have ${owned} of 1`)).toBeTruthy();
+        expect(view.getByText(owned ? "Enough" : "1 missing")).toBeTruthy();
+      }
     },
   );
 
@@ -149,6 +160,7 @@ describe("Kitchen recipe availability", () => {
         name: "Rice Bowl",
         description: "A warm bowl of rice.",
         rarity: "COMMON",
+        itemType: "MEAL",
         cookingMinLevel: minLevel,
         cookingTimeSeconds: 60,
         cookingOutputQuantity: 1,

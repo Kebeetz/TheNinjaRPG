@@ -22,7 +22,7 @@ import * as timedQueue from "@/layout/TimedQueue";
 import { fetchUserItems } from "@/routers/item";
 import { occupationRouter } from "@/routers/occupation";
 import { fetchUpdatedUser } from "@/routers/profile";
-import { formatSecondsToTimeDisplay } from "@/utils/time";
+import { formatWorkTime } from "@/utils/time";
 import * as userContext from "@/utils/UserContext";
 import {
   DecreaseCookingTime,
@@ -203,13 +203,10 @@ describeWithDatabase("Kitchen shrine duration preview", () => {
     expect(saved.craftingFinishedAt.getTime()).toBeLessThanOrEqual(
       completedAt + seconds * 1000,
     );
-    const duration = `· ${formatSecondsToTimeDisplay(seconds)} ·`;
-    expect({
-      recipeCard: recipeCard.textContent,
-      batchOutput: view.getByText(/^Output:/).textContent,
-    }).toEqual({
-      recipeCard: expect.stringContaining(duration),
-      batchOutput: expect.stringContaining(duration),
-    });
+    const duration = formatWorkTime(seconds);
+    expect(recipeCard.textContent).toContain(`1 meal, ${duration}, `);
+    expect(view.getByText("Cooking time:").parentElement?.textContent).toBe(
+      `Cooking time:${duration}`,
+    );
   });
 });

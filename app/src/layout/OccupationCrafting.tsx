@@ -496,8 +496,8 @@ export default function OccupationCrafting({
               </CardHeader>
               <CardContent>
                 <p className="mb-4 text-muted-foreground text-sm">
-                  Browse your available recipes by category. Use recipe items to learn
-                  more.
+                  Open a recipe to see its materials and craft it. Use recipe items to
+                  learn more.
                 </p>
                 {recipes.isError ? (
                   <div role="alert">
@@ -512,6 +512,7 @@ export default function OccupationCrafting({
                   <CraftingCatalog
                     craftableItems={recipes.data}
                     userItems={userItems}
+                    hasInventoryError={hasInventoryError}
                     userData={userData}
                     isBusy={usedSlots > 0}
                     isQueueFull={usedSlots >= queueCapacity}
