@@ -17,8 +17,8 @@ import { useLiveCountdown } from "@/hooks/useLiveCountdown";
 import ContentBox from "@/layout/ContentBox";
 import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
+import { RewardList } from "@/layout/RewardList";
 import UserSearchSelect from "@/layout/UserSearchSelect";
-import { getRewardArray } from "@/libs/objectives";
 import { showMutationToast } from "@/libs/toast";
 import { currentEventRound } from "@/libs/tournament/events";
 import { canManageTournaments } from "@/utils/permissions";
@@ -388,9 +388,7 @@ export const EventTournaments = ({
         {Object.entries(event.config.rewards).map(([key, reward]) => (
           <div key={key} className="mb-2">
             <h3 className="font-semibold">{label(key)}</h3>
-            <p className="text-sm">
-              {getRewardArray(reward).join(", ") || "No rewards"}
-            </p>
+            <RewardList reward={reward} emptyText="No rewards" />
           </div>
         ))}
       </details>

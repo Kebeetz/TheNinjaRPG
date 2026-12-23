@@ -20,6 +20,7 @@ import { useClaimStreakDay } from "@/hooks/useClaimStreakDay";
 import Confirm from "@/layout/Confirm";
 import Image from "@/layout/Image";
 import Loader from "@/layout/Loader";
+import { RewardList } from "@/layout/RewardList";
 import { formatEventPassCost } from "@/libs/activityStreak";
 import { getRewardPreview } from "@/libs/objectives";
 import { cn } from "@/libs/shadui";
@@ -260,8 +261,8 @@ const StreakCard: React.FC<{
 
           {/* Next reward preview */}
           <div className="text-muted-foreground text-sm">
-            <span className="font-medium">Day {streak.nextDayNumber} rewards: </span>
-            {getRewardPreview(streak.nextRewards) || "Daily reward"}
+            <span className="font-medium">Day {streak.nextDayNumber} rewards:</span>
+            <RewardList reward={streak.nextRewards} emptyText="Daily reward" />
           </div>
 
           {/* Action buttons */}
@@ -314,16 +315,17 @@ const StreakCard: React.FC<{
       {streak.canClaimToday && !streak.needsCatchUp && (
         <div
           className={cn(
-            "flex items-center justify-between rounded-lg bg-primary/10 p-3",
+            "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg bg-primary/10 p-3",
             claimPanelClassName,
           )}
         >
-          <div>
-            <p className="font-medium">Day {streak.nextDayNumber} rewards available!</p>
-            <p className="text-muted-foreground text-sm">
-              {getRewardPreview(streak.nextRewards) || "Claim your daily reward"}
-            </p>
-          </div>
+          <p className="font-medium">Day {streak.nextDayNumber} rewards available!</p>
+          {/* Below the claim button's row, so items get the full width. */}
+          <RewardList
+            reward={streak.nextRewards}
+            emptyText="Claim your daily reward"
+            className="col-span-2 row-start-2"
+          />
           <Button
             onClick={() => claimStreak.mutate({ configId: streak.configId })}
             disabled={claimStreak.isPending}

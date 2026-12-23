@@ -54,7 +54,14 @@ beforeEach(() => {
   updateQuestStart = vi.fn();
   towers = [
     tower("t-open", "Test Arena", {
-      content: { objectives: [], reward: { reward_money: 2000 }, isolated: false },
+      content: {
+        objectives: [],
+        reward: {
+          reward_money: 2000,
+          reward_items: [{ ids: ["shard"], number: 100, quantity: 2 }],
+        },
+        isolated: false,
+      },
     }),
     tower("t-items", "Tower of Echoes", {
       entryRequirements: [{ itemId: "shard", name: "shard", quantity: 2, owned: 1 }],
@@ -272,6 +279,9 @@ it("lists coming-up towers with what they need", () => {
 it("shows rewards or says none are listed", () => {
   render(<PyramidMode />);
   expect(within(card("Test Arena")).getByText("2000 ryo")).toBeDefined();
+  expect(
+    within(card("Test Arena")).getByRole("list", { name: "Reward items" }).textContent,
+  ).toBe("×2Echo Shard");
   expect(within(card("Tower of Echoes")).getByText("No reward listed")).toBeDefined();
 });
 

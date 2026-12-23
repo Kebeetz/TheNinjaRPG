@@ -28,8 +28,8 @@ import AvatarImage from "@/layout/Avatar";
 import ContentBox from "@/layout/ContentBox";
 import Countdown from "@/layout/Countdown";
 import Loader from "@/layout/Loader";
+import { RewardList } from "@/layout/RewardList";
 import { TeamChatPanel } from "@/layout/TeamChatPanel";
-import { getRewardArray } from "@/libs/objectives";
 import { cn } from "@/libs/shadui";
 import { subscribeSharedChannel } from "@/libs/sharedChannel";
 import { showMutationToast, showRewardToast } from "@/libs/toast";
@@ -675,29 +675,24 @@ const RaidThresholds: React.FC<RaidThresholdsProps> = ({
           const hasMetThreshold = userDamage >= threshold.damageRequired;
           const rewardsClaimed = participation?.rewardsClaimed ?? [];
           const alreadyClaimed = rewardsClaimed.includes(threshold.id);
-          const rewardList = getRewardArray(threshold.rewards);
 
           return (
             <div
               key={threshold.id}
               className={`rounded border p-3 text-sm ${hasMetThreshold && !alreadyClaimed ? "border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20" : "border-transparent"}`}
             >
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="mb-1 flex items-center gap-2">
-                    <span
-                      className={`font-medium ${hasMetThreshold ? "text-green-600 dark:text-green-400" : ""}`}
-                    >
-                      Tier {idx + 1}: {threshold.damageRequired.toLocaleString()} damage
-                    </span>
-                  </div>
-                  {rewardList.length > 0 && (
-                    <p className="text-muted-foreground text-xs">
-                      {rewardList.join(" • ")}
-                    </p>
-                  )}
-                </div>
-                <div className="ml-2 flex items-center gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1">
+                <span
+                  className={`font-medium ${hasMetThreshold ? "text-green-600 dark:text-green-400" : ""}`}
+                >
+                  Tier {idx + 1}: {threshold.damageRequired.toLocaleString()} damage
+                </span>
+                {/* Below the claim button's row, so items get the full width. */}
+                <RewardList
+                  reward={threshold.rewards}
+                  className="col-span-2 row-start-2"
+                />
+                <div className="flex items-center gap-2">
                   {alreadyClaimed ? (
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Check className="h-4 w-4" />

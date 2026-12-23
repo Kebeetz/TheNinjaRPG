@@ -5,7 +5,7 @@ import { api } from "@/app/_trpc/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getRewardArray } from "@/libs/objectives";
+import { RewardList } from "@/layout/RewardList";
 import { showMutationToast, showRewardToast } from "@/libs/toast";
 import { useRequiredUserInfo } from "@/utils/UserContext";
 
@@ -54,24 +54,22 @@ export function UnclaimedSeasonRewards() {
         </Button>
       </CardHeader>
       <CardContent className="space-y-2">
-        {unclaimedRewards.map((reward) => {
-          const rewardSummary = getRewardArray(reward.seasonRewards).join(" • ");
-
-          return (
-            <div
-              key={reward.id}
-              className="flex items-center justify-between rounded-md border bg-muted/50 px-3 py-2"
-            >
-              <div className="flex flex-col">
-                <span className="font-medium">
-                  {reward.seasonName} – {reward.division}
-                </span>
-                <span className="text-muted-foreground text-xs">{rewardSummary}</span>
-              </div>
-              <Badge variant="default">Unclaimed</Badge>
-            </div>
-          );
-        })}
+        {unclaimedRewards.map((reward) => (
+          <div
+            key={reward.id}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-md border bg-muted/50 px-3 py-2"
+          >
+            <span className="font-medium">
+              {reward.seasonName} – {reward.division}
+            </span>
+            {/* Below the badge's row, so items get the full width. */}
+            <RewardList
+              reward={reward.seasonRewards}
+              className="col-span-2 row-start-2"
+            />
+            <Badge variant="default">Unclaimed</Badge>
+          </div>
+        ))}
       </CardContent>
     </Card>
   );

@@ -11,8 +11,8 @@ import Image from "@/layout/Image";
 import Loader from "@/layout/Loader";
 import { LogbookEntry } from "@/layout/Logbook";
 import { QuestTeams } from "@/layout/QuestTeams";
+import { RewardList } from "@/layout/RewardList";
 import { orderTowers, type TowerState, towerState } from "@/libs/battleArena";
-import { getRewardArray } from "@/libs/objectives";
 import { questTypeConcurrentBlockMessage } from "@/libs/quest/missionHall";
 import { formatQuestEntryCost, getPyramidRunTracker } from "@/libs/questRun";
 import { cn } from "@/libs/shadui";
@@ -155,7 +155,6 @@ export function PyramidMode() {
         )}
         {ordered.map((tower) => {
           const state = towerState(tower, activeTower);
-          const rewards = getRewardArray(tower.content.reward);
           const requirements = tower.entryRequirements.map((required) => ({
             ...required,
             name: itemName(required.itemId, required.name),
@@ -269,20 +268,10 @@ export function PyramidMode() {
                       />
                     </>
                   )}
-                  {rewards.length > 0 ? (
-                    <ul aria-label="Rewards" className="flex flex-wrap gap-1.5">
-                      {rewards.map((reward) => (
-                        <li
-                          key={reward}
-                          className="bg-muted rounded-md px-2 py-0.5 text-xs font-semibold"
-                        >
-                          {reward}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="text-muted-foreground text-xs">No reward listed</p>
-                  )}
+                  <RewardList
+                    reward={tower.content.reward}
+                    emptyText="No reward listed"
+                  />
                 </div>
                 {state.kind !== "climbing" && (
                   <div className="flex shrink-0 items-center">

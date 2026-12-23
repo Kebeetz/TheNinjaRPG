@@ -98,6 +98,7 @@ const targets = [
   ["layout/items/SlotPicker.tsx", ["SlotPicker"]],
   ["layout/items/ItemsToolbar.tsx", ["ItemsToolbar"]],
   ["layout/items/ItemTile.tsx", ["ItemTile"]],
+  ["layout/RewardList.tsx", ["RewardList", "RewardItems"]],
   ["layout/items/ItemRow.tsx", ["ItemRow", "ItemChanges", "ItemEffects"]],
   ["layout/items/ItemDetails.tsx", ["ItemHeading", "ItemDetails"]],
   ["layout/items/useWornComparison.ts", ["useWornComparison"]],

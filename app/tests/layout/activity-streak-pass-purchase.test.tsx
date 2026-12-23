@@ -22,6 +22,7 @@ beforeEach(() => {
   purchase = vi.fn(() => ({ success: false, message: "Not enough ryo" }));
   Object.assign(vi.spyOn(client, "api" as never), {
     activityStreak: testApi.activityStreak,
+    item: testApi.item,
     useUtils: testApi.useUtils,
   });
   vi.spyOn(UserContext, "useUserInfo").mockImplementation(
@@ -62,6 +63,8 @@ const mount = () => {
           endDate: null,
         },
       ];
+    if (path === "item.getAllNames")
+      return [{ id: "ramen", name: "Hot Ramen", image: "" }];
     if (path === "activityStreak.purchaseEventPass") return purchase(input);
     throw new Error(`Unexpected procedure ${path}`);
   });
@@ -81,6 +84,47 @@ const openPurchase = async (view: ReturnType<typeof mount>) => {
   fireEvent.click(await purchaseButton(view));
   return view.findByRole("dialog", { name: "Purchase Summer Pass?" });
 };
+
+it.each([
+  ["to claim today", { canClaimToday: true, needsCatchUp: false }],
+  ["to catch up on", { canClaimToday: false, needsCatchUp: true }],
+])("names the items of the next reward %s", async (_label, state) => {
+  const nextRewards = {
+    reward_money: 50,
+    reward_items: [{ ids: ["ramen"], number: 100, quantity: 2 }],
+  };
+  vi.spyOn(streaks, "useActivityStreaks").mockImplementation(
+    () =>
+      ({
+        data: {
+          streaks: [
+            {
+              configId: "daily",
+              configName: "Daily",
+              configImage: null,
+              streakType: "RECURRING",
+              totalDays: 2,
+              currentDay: 0,
+              nextDayNumber: 1,
+              theoreticalMaxDay: 1,
+              daysToGo: 1,
+              alreadyClaimedToday: false,
+              nextRewards,
+              allRewards: [{ dayNumber: 1, rewards: nextRewards, image: null }],
+              ...state,
+            },
+          ],
+          activeRecurringConfig: null,
+        },
+        isLoading: false,
+      }) as never,
+  );
+  const view = mount();
+  expect((await view.findByText("Hot Ramen")).closest("li")?.textContent).toBe(
+    "×2Hot Ramen",
+  );
+  expect(view.getByText("50 ryo")).toBeTruthy();
+});
 
 it("confirms the event pass cost and duration before purchasing", async () => {
   const view = mount();

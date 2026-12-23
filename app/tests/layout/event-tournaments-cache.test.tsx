@@ -160,7 +160,7 @@ const setup = (
       registrationClosesAt: Date.now() + 3600_000,
       endsAt: Date.now() + 7200_000,
       rewards: {
-        winner: {},
+        winner: { reward_items: [{ ids: ["cup"], number: 100, quantity: 1 }] },
         runnerUp: {},
         semifinalist: {},
         participation: {},
@@ -236,6 +236,8 @@ const setup = (
                   if (op.path === "tournament.getEvent")
                     return { eventData: structuredClone(event), eligibility: [] };
                   if (op.path === "tournament.getEventNotices") return [];
+                  if (op.path === "item.getAllNames")
+                    return [{ id: "cup", name: "Champion Cup", image: "" }];
                   if (op.path === "tournament.participateEvent")
                     return mutate(op.input as never);
                   throw new Error(`Unexpected procedure ${op.path}`);
@@ -311,6 +313,15 @@ for (const action of ["JOIN", "WITHDRAW", "DECLINE"] as const) {
     },
   );
 }
+
+it("names the items of the tournament rewards", async () => {
+  const test = setup("JOIN");
+  const winner = (await test.findByText("Champion Cup")).closest("ul");
+  expect(winner?.closest("div.mb-2")?.querySelector("h3")?.textContent).toMatch(
+    /winner/i,
+  );
+  expect(test.getAllByText("No rewards")).toHaveLength(4);
+});
 
 it("recovers a committed action with a lost response and retains the default error callback", async () => {
   const test = setup("JOIN", { lostResponse: true });
