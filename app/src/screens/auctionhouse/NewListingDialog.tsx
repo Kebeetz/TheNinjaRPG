@@ -50,7 +50,7 @@ import {
 } from "@/drizzle/constants";
 import { useKessenCardMoves } from "@/hooks/kessen/useKessenHubCache";
 import ContentImage from "@/layout/ContentImage";
-import { rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import Loader from "@/layout/Loader";
 import UserSearchSelect from "@/layout/UserSearchSelect";
 import { isImbuing } from "@/libs/item";

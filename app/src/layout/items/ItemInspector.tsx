@@ -38,12 +38,7 @@ import ContentImage from "@/layout/ContentImage";
 import type { MutationFeedback } from "@/layout/FeedbackAlert";
 import ItemWithEffects from "@/layout/ItemWithEffects";
 import { itemCardDisplay } from "@/layout/items/cardDisplay";
-import {
-  cardKindLabel,
-  rarityLabel,
-  rarityTextClass,
-  slotLabel,
-} from "@/layout/items/ItemCard";
+import { cardKindLabel, slotLabel } from "@/layout/items/ItemCard";
 import { ItemFortify } from "@/layout/items/ItemFortify";
 import {
   ItemDurabilityRepairActions,
@@ -51,6 +46,7 @@ import {
 } from "@/layout/items/ItemRepair";
 import { ItemVariantModal } from "@/layout/items/ItemVariantModal";
 import { MakeCosmetic } from "@/layout/items/MakeCosmetic";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import { canAttemptAwakeAction } from "@/libs/actionReadiness";

@@ -1,10 +1,10 @@
 "use client";
 
 import { Check } from "lucide-react";
-import type { ItemRarity } from "@/drizzle/constants";
 import type { UserItemWithRelations, UserItemWithVariants } from "@/drizzle/schema";
 import ContentImage from "@/layout/ContentImage";
 import DurabilityBar from "@/layout/DurabilityBar";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import { applyActiveVariant, showsItemLevelBadge } from "@/libs/item";
 import { isKessenGood, shortBlockReason } from "@/libs/kessen/cardSale";
 import { isKessenPackId } from "@/libs/kessen/packs";
@@ -152,22 +152,6 @@ export function ItemCard({
 
 /** Data-transfer type carrying a dragged user item's id. */
 export const USER_ITEM_DRAG_TYPE = "application/x-tnr-user-item";
-
-/** Player-facing rarity names shared by cards and inspectors. */
-export const rarityLabel: Record<ItemRarity, string> = {
-  COMMON: "Common",
-  RARE: "Rare",
-  EPIC: "Epic",
-  LEGENDARY: "Legendary",
-};
-
-/** Rarity text colors shared by cards and inspectors. */
-export const rarityTextClass: Record<ItemRarity, string> = {
-  COMMON: "text-slate-600 dark:text-slate-300",
-  RARE: "text-blue-700 dark:text-blue-300",
-  EPIC: "text-violet-700 dark:text-violet-300",
-  LEGENDARY: "text-amber-700 dark:text-amber-300",
-};
 
 /** "Hand", "Item", … for gear; the item type for everything else. */
 export const slotLabel = (userItem: UserItemWithRelations) => {

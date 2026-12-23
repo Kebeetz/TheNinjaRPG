@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import type { UserItemWithRelations } from "@/drizzle/schema";
 import ContentImage from "@/layout/ContentImage";
-import { rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import { applyActiveVariant, calcItemSellingPrice, isDropOnlyItem } from "@/libs/item";
 import { bulkSellTotals, warnedItems } from "@/libs/itemsPage";
 import { surplusCopiesLabel } from "@/libs/kessen/cardSale";

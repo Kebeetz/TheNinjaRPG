@@ -29,7 +29,7 @@ import { useAvatarRenditionWidth } from "@/layout/Avatar";
 import { getRarityBackground } from "@/layout/ContentImage";
 import Countdown from "@/layout/Countdown";
 import Image from "@/layout/Image";
-import { rarityLabel, rarityTextClass } from "@/layout/items/ItemCard";
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import Loader from "@/layout/Loader";
 import { useInfinitePagination } from "@/libs/pagination";
 import { cn } from "@/libs/shadui";

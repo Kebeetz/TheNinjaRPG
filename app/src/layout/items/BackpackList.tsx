@@ -7,7 +7,8 @@ import type { ItemRarity } from "@/drizzle/constants";
 import { ItemRarities } from "@/drizzle/constants";
 import type { UserItemWithRelations } from "@/drizzle/schema";
 import { useLocalStorage } from "@/hooks/localstorage";
-import { ItemCard, rarityLabel } from "@/layout/items/ItemCard";
+import { ItemCard } from "@/layout/items/ItemCard";
+import { rarityLabel } from "@/layout/items/rarity";
 import type { BackpackFilter, BackpackSort } from "@/libs/itemsPage";
 import {
   BACKPACK_SORTS,
