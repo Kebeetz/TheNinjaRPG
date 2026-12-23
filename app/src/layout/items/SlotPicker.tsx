@@ -4,8 +4,8 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ItemSlot } from "@/drizzle/constants";
 import type { UserItemWithRelations, UserItemWithVariants } from "@/drizzle/schema";
-import ContentImage from "@/layout/ContentImage";
 import { EQUIPMENT_LAYOUT } from "@/layout/items/EquipmentFigure";
+import { ItemArt } from "@/layout/items/ItemArt";
 import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import { applyActiveVariant } from "@/libs/item";
 import { rankSlotCandidates, slotName } from "@/libs/itemsPage";
@@ -72,7 +72,7 @@ export function SlotPicker({
           className="flex flex-col gap-2 rounded-lg border-2 border-primary/50 bg-primary/5 p-2"
         >
           <div className="flex items-center gap-2">
-            <ItemArt userItem={current} />
+            <PickerArt userItem={current} />
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-muted-foreground text-[11px] uppercase tracking-wide">
                 Equipped now
@@ -122,7 +122,7 @@ export function SlotPicker({
                 onClick={() => onInspect(userItem.id)}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <ItemArt userItem={userItem} />
+                <PickerArt userItem={userItem} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold text-sm">
                     {applyActiveVariant(userItem).name}
@@ -168,18 +168,17 @@ export function SlotPicker({
   );
 }
 
-/** Displays the active variant art with the item rarity. */
-function ItemArt({ userItem }: { userItem: UserItemWithRelations }) {
+/** The active variant's art in the item's rarity. */
+function PickerArt({ userItem }: { userItem: UserItemWithRelations }) {
   const look = applyActiveVariant(userItem as UserItemWithVariants);
   return (
-    <span className="relative h-11 w-11 shrink-0">
-      <ContentImage
-        image={look.image}
-        alt={look.name}
-        rarity={userItem.item.rarity}
-        className="h-11 w-11"
-      />
-    </span>
+    <ItemArt
+      image={look.image}
+      alt={look.name}
+      rarity={userItem.item.rarity}
+      isShaded={false}
+      className="h-11 w-11 rounded-xl"
+    />
   );
 }
 

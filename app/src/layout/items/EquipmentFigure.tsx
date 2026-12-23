@@ -2,12 +2,13 @@
 
 import { AlertTriangle } from "lucide-react";
 import type React from "react";
-import type { ItemRarity, ItemSlot } from "@/drizzle/constants";
+import type { ItemSlot } from "@/drizzle/constants";
 import { IMG_EQUIP_SILHOUETTE } from "@/drizzle/constants";
 import type { UserItemWithRelations, UserItemWithVariants } from "@/drizzle/schema";
 import ContentImage from "@/layout/ContentImage";
 import Image from "@/layout/Image";
 import { USER_ITEM_DRAG_TYPE } from "@/layout/items/ItemCard";
+import { rarityFrameClass } from "@/layout/items/rarity";
 import { applyActiveVariant, showsItemLevelBadge } from "@/libs/item";
 import { cn } from "@/libs/shadui";
 
@@ -67,7 +68,7 @@ export function EquipmentFigure({
               userItem
                 ? cn(
                     "border-solid bg-white shadow-sm",
-                    rarityBorderClass[userItem.item.rarity],
+                    rarityFrameClass[userItem.item.rarity],
                   )
                 : "border-slate-400 border-dashed bg-white/85 text-slate-600",
               "hover:border-slate-700 hover:bg-white",
@@ -194,13 +195,6 @@ export const EQUIPMENT_LAYOUT: { slot: ItemSlot; label: string; pos: string }[] 
   { slot: "FEET", label: "Feet", pos: "top-[80%] left-1/2 -translate-x-1/2" },
   { slot: "ITEM_6", label: "Item", pos: "top-[80%] right-[10%]" },
 ];
-
-const rarityBorderClass: Record<ItemRarity, string> = {
-  COMMON: "border-slate-400",
-  RARE: "border-blue-500",
-  EPIC: "border-violet-500",
-  LEGENDARY: "border-amber-500",
-};
 
 interface EquipmentFigureProps {
   /** Carried items; the figure shows those equipped. */
