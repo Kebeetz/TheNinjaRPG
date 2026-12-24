@@ -1,7 +1,7 @@
 "use client";
 
-import { Loader2, OctagonX, Star } from "lucide-react";
-import { useEffect, useState } from "react";
+import { BarChartBig, Loader2, OctagonX, Star } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/app/_trpc/client";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -12,28 +12,37 @@ import {
   RANKED_LOADOUT_MAX_POISON_ITEMS,
   RANKED_LOADOUT_MAX_WEAPONS,
 } from "@/drizzle/constants";
-import type { Item, Jutsu } from "@/drizzle/schema";
+import type { Item, Jutsu, UserItem } from "@/drizzle/schema";
 import { useMutationFeedback } from "@/hooks/useMutationFeedback";
 import { useSingleFlight } from "@/hooks/useSingleFlight";
 import BanInfo from "@/layout/BanInfo";
 import { ActionSelector } from "@/layout/CombatActions";
 import ContentBox from "@/layout/ContentBox";
 import { FeedbackAlert } from "@/layout/FeedbackAlert";
-import ItemWithEffects from "@/layout/ItemWithEffects";
+import ItemWithEffects, { KessenPackRules } from "@/layout/ItemWithEffects";
+import { MAIN_ACTION } from "@/layout/items/controls";
+import { ItemDetails, ItemHeading } from "@/layout/items/ItemDetails";
+import { ItemEffects } from "@/layout/items/ItemRow";
+import { ItemTile, TILE_GRID } from "@/layout/items/ItemTile";
 import JutsuFiltering, { getFilter, useFiltering } from "@/layout/JutsuFiltering";
+import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import Modal from "@/layout/Modal";
+import { showsItemLevelBadge } from "@/libs/item";
+import { asUserItem, itemKindWord, userItemEffectRows } from "@/libs/itemStats";
 import {
   buildJutsuEquipCaps,
   getJutsuCapFlags,
   getJutsuCategoryDef,
 } from "@/libs/jutsu";
+import { isKessenPackId } from "@/libs/kessen/packs";
 import {
   isRankedSelectableJutsu,
   validateItemLoadout,
   validateJutsuLoadout,
 } from "@/libs/ranked_pvp";
 import { showRetryableErrorToast } from "@/libs/retryableToast";
+import { cn } from "@/libs/shadui";
 import { showMutationToast } from "@/libs/toast";
 import { useRequireInVillage } from "@/utils/UserContext";
 import type { RankedLoadoutSchema } from "@/validators/pvpRank";
@@ -72,6 +81,10 @@ export const RankedLoadoutSelector: React.FC = () => {
   const [selectedItem, setSelectedItem] = useState<Item | undefined>(undefined);
   const [isItemModalOpen, setIsItemModalOpen] = useState<boolean>(false);
 
+  // The opened tile, which takes the focus back when its details close.
+  const itemTileRef = useRef<HTMLButtonElement>(null);
+  const itemListsRef = useRef<HTMLDivElement>(null);
+
   // Ensure user is in village
   const { userData, access } = useRequireInVillage("/battlearena");
 
@@ -108,6 +121,11 @@ export const RankedLoadoutSelector: React.FC = () => {
       enabled: !!userData && activeTab === "jutsu",
     },
   );
+
+  // Ranked battles use the level and upgrades of the player's own copy of an item.
+  const { data: carried } = api.item.getUserItems.useQuery(undefined, {
+    enabled: !!userData && activeTab !== "jutsu",
+  });
 
   const { data: rankedLoadout } = api.pvpRank.getRankedLoadout.useQuery();
 
@@ -181,6 +199,21 @@ export const RankedLoadoutSelector: React.FC = () => {
       saveFlight.release();
     }
   }, [rankedLoadout?.id, userData?.userId]);
+
+  // Equipping moves an item to the other list, where a new tile takes over the focus of the
+  // removed one. The page stays where it is, so several items can be picked in a row.
+  useEffect(() => {
+    const tile = itemTileRef.current;
+    if (!tile || tile.isConnected) return;
+    const tiles =
+      itemListsRef.current?.querySelectorAll<HTMLButtonElement>("button[data-item-id]");
+    itemTileRef.current =
+      [...(tiles ?? [])].find(
+        ({ dataset }) => dataset.itemId === tile.dataset.itemId,
+      ) ?? null;
+    if (document.activeElement === document.body)
+      itemTileRef.current?.focus({ preventScroll: true });
+  }, [rankedLoadout]);
 
   // Auto-paginate when the jutsu tab is active
   useEffect(() => {
@@ -353,6 +386,21 @@ export const RankedLoadoutSelector: React.FC = () => {
     );
   };
 
+  const itemListProps = {
+    carried: carried ?? [],
+    onOpen: (item: Item, tile: HTMLButtonElement) => {
+      if (saveFlight.current()) return;
+      itemTileRef.current = tile;
+      setSelectedItem(item);
+      actionFeedback.clear();
+      setIsItemModalOpen(true);
+    },
+  };
+  const selectedCopy = selectedItem && rankedCopy(selectedItem.id, carried ?? []);
+  const isSelectedFavorite =
+    !!selectedItem &&
+    [...favoriteWeapons, ...favoriteConsumables].includes(selectedItem.id);
+
   // Guards
   if (!access) return <Loader explanation="Accessing Ranked PvP" />;
   if (!userData) return <Loader explanation="Loading user" />;
@@ -374,7 +422,10 @@ export const RankedLoadoutSelector: React.FC = () => {
             Saving
           </div>
         )}
-        <div className={isSaving ? "pointer-events-none opacity-60" : undefined}>
+        <div
+          ref={itemListsRef}
+          className={isSaving ? "pointer-events-none opacity-60" : undefined}
+        >
           <ContentBox
             title="Ranked Loadout"
             subtitle={`Select up to ${RANKED_LOADOUT_MAX_WEAPONS} weapons, ${RANKED_LOADOUT_MAX_CONSUMABLES} consumables and ${RANKED_LOADOUT_MAX_JUTSUS} jutsu`}
@@ -421,51 +472,31 @@ export const RankedLoadoutSelector: React.FC = () => {
               {/* Weapons */}
               <TabsContent value="weapons">
                 {isLoadingWeapons && <Loader explanation="Loading Weapons" />}
-                <ActionSelector
-                  items={sortedWeapons?.map((weapon) => ({
-                    ...weapon,
-                    highlight: rankedLoadout?.loadout.weaponIds.includes(weapon.id),
-                    isFavorite: favoriteWeapons.includes(weapon.id),
-                  }))}
-                  selectedId={selectedItem?.id}
-                  showBgColor={false}
-                  showLabels={false}
-                  onClick={(id) => {
-                    if (saveFlight.current()) return;
-                    const item = sortedWeapons?.find((w) => w.id === id);
-                    if (item) {
-                      setSelectedItem(item);
-                      actionFeedback.clear();
-                      setIsItemModalOpen(true);
-                    }
-                  }}
-                />
+                {weapons && rankedLoadout && (
+                  <RankedItems
+                    {...itemListProps}
+                    heading="Weapons"
+                    items={sortedWeapons}
+                    equippedIds={loadoutWeapons}
+                    favoriteIds={favoriteWeapons}
+                    max={RANKED_LOADOUT_MAX_WEAPONS}
+                  />
+                )}
               </TabsContent>
 
               {/* Consumables */}
               <TabsContent value="consumables">
                 {isLoadingConsumables && <Loader explanation="Loading Consumables" />}
-                <ActionSelector
-                  items={sortedConsumables?.map((consumable) => ({
-                    ...consumable,
-                    highlight: rankedLoadout?.loadout.consumableIds.includes(
-                      consumable.id,
-                    ),
-                    isFavorite: favoriteConsumables.includes(consumable.id),
-                  }))}
-                  selectedId={selectedItem?.id}
-                  showBgColor={false}
-                  showLabels={false}
-                  onClick={(id) => {
-                    if (saveFlight.current()) return;
-                    const item = sortedConsumables?.find((c) => c.id === id);
-                    if (item) {
-                      setSelectedItem(item);
-                      actionFeedback.clear();
-                      setIsItemModalOpen(true);
-                    }
-                  }}
-                />
+                {consumables && rankedLoadout && (
+                  <RankedItems
+                    {...itemListProps}
+                    heading="Consumables"
+                    items={sortedConsumables}
+                    equippedIds={loadoutConsumables}
+                    favoriteIds={favoriteConsumables}
+                    max={RANKED_LOADOUT_MAX_CONSUMABLES}
+                  />
+                )}
               </TabsContent>
 
               {/* Jutsu */}
@@ -493,11 +524,12 @@ export const RankedLoadoutSelector: React.FC = () => {
       {/* Item Modal */}
       {isItemModalOpen && selectedItem && (
         <Modal
-          title={selectedItem.name}
+          title="Item details"
           isOpen={isItemModalOpen}
           setIsOpen={setIsItemModalOpen}
           isLoading={isSaving}
           keepOpenOnAccept={true}
+          returnFocusRef={itemTileRef}
           proceed_label={equippedItems.includes(selectedItem.id) ? "Unequip" : "Equip"}
           proceed_loading_label="Saving"
           onAccept={() => {
@@ -508,14 +540,19 @@ export const RankedLoadoutSelector: React.FC = () => {
             }
           }}
         >
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-[14px]">
+            <ItemHeading
+              item={selectedItem}
+              level={selectedCopy?.level ?? 1}
+              titleAs="h3"
+            />
             {actionFeedback.feedback && (
               <FeedbackAlert feedback={actionFeedback.feedback} />
             )}
-            <ItemWithEffects item={selectedItem} showStatistic="item" />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 variant="outline"
+                className={MAIN_ACTION}
                 disabled={isSaving}
                 onClick={() =>
                   handleToggleFavorite(
@@ -525,50 +562,50 @@ export const RankedLoadoutSelector: React.FC = () => {
                     selectedItem.id,
                   )
                 }
-                className="flex items-center gap-2"
               >
                 {pendingSave?.targetId === selectedItem.id &&
                 (pendingSave.kind === "favorite-weapon" ||
                   pendingSave.kind === "favorite-consumable") ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                     Saving
                   </>
                 ) : (
                   <>
                     <Star
-                      className={`h-4 w-4 ${(selectedItem.itemType === "WEAPON" ? favoriteWeapons.includes(selectedItem.id) : favoriteConsumables.includes(selectedItem.id)) ? "fill-yellow-400 text-yellow-400" : "text-gray-400"}`}
+                      className={cn(
+                        "h-4 w-4",
+                        isSelectedFavorite
+                          ? "fill-amber-400 text-amber-600"
+                          : "text-muted-foreground",
+                      )}
+                      aria-hidden
                     />
-                    {(
-                      selectedItem.itemType === "WEAPON"
-                        ? favoriteWeapons.includes(selectedItem.id)
-                        : favoriteConsumables.includes(selectedItem.id)
-                    )
-                      ? "Unfavorite"
-                      : "Favorite"}
+                    {isSelectedFavorite ? "Unfavorite" : "Favorite"}
                   </>
                 )}
               </Button>
+              <Button variant="outline" className={MAIN_ACTION} asChild>
+                <Link href={`/manual/item/statistics/${selectedItem.id}`}>
+                  <BarChartBig className="h-4 w-4" aria-hidden />
+                  Statistics
+                </Link>
+              </Button>
             </div>
             {!equippedItems.includes(selectedItem.id) &&
-              selectedItem.effects.some((e) => e.type === "poison") && (
-                <div className="text-muted-foreground text-sm">
-                  <p>
-                    ⚠️ This is a poison item. You can equip up to{" "}
-                    {RANKED_LOADOUT_MAX_POISON_ITEMS} poison item in ranked PvP.
-                  </p>
-                </div>
-              )}
-            {!equippedItems.includes(selectedItem.id) &&
-              selectedItem.effects.some((e) => e.type === "increasepoolcost") && (
-                <div className="text-muted-foreground text-sm">
-                  <p>
-                    ⚠️ This is an increasecost item. You can equip up to{" "}
-                    {RANKED_LOADOUT_MAX_INCREASECOST_ITEMS} increasecost item in ranked
-                    PvP.
-                  </p>
-                </div>
-              )}
+              rankedLimitNotes(selectedItem).map((note) => (
+                <p key={note} className="text-muted-foreground text-[1.083rem]/[1.31]">
+                  {note}
+                </p>
+              ))}
+            {isKessenPackId(selectedItem.id) && (
+              <KessenPackRules
+                packItemId={selectedItem.id}
+                effects={selectedItem.effects}
+                className="my-0 text-[1.083rem]/[1.38]"
+              />
+            )}
+            <ItemDetails item={selectedItem} owned={selectedCopy} />
           </div>
         </Modal>
       )}
@@ -659,6 +696,141 @@ export const RankedLoadoutSelector: React.FC = () => {
     </>
   );
 };
+
+/**
+ * One tab's items as named tiles: what the loadout holds, counted against its limit, then
+ * everything else on offer. A tile shows what the item does first and opens its details.
+ */
+const RankedItems = ({
+  heading,
+  items,
+  equippedIds,
+  favoriteIds,
+  max,
+  carried,
+  onOpen,
+}: {
+  heading: string;
+  items: Item[];
+  equippedIds: string[];
+  favoriteIds: string[];
+  max: number;
+  carried: CarriedItem[];
+  onOpen: (item: Item, tile: HTMLButtonElement) => void;
+}) => {
+  const id = useId();
+  const equipped = items.filter((item) => equippedIds.includes(item.id));
+  const others = items.filter((item) => !equippedIds.includes(item.id));
+  const tiles = (shown: Item[]) => (
+    <ul className={TILE_GRID}>
+      {shown.map((item) => {
+        const copy = rankedCopy(item.id, carried);
+        const isPack = isKessenPackId(item.id);
+        const effects = isPack ? [] : userItemEffectRows(asUserItem(item, copy));
+        return (
+          <li key={item.id}>
+            <ItemTile
+              item={item}
+              level={copy && showsItemLevelBadge(item) ? copy.level : undefined}
+              isFavorite={favoriteIds.includes(item.id)}
+              note={
+                effects.length > 0 ? (
+                  <ItemEffects rows={effects.slice(0, 1)} />
+                ) : (
+                  itemKindWord({ ...item, isPack })
+                )
+              }
+              onClick={(event) => onOpen(item, event.currentTarget)}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+  return (
+    <div className="@container flex flex-col gap-[16px] pt-[8px]">
+      <section aria-labelledby={`${id}-equipped`} className="flex flex-col gap-[8px]">
+        <div className="flex items-baseline justify-between gap-[8px]">
+          <h3 id={`${id}-equipped`} className={GROUP_TITLE}>
+            Equipped
+          </h3>
+          <span className="text-muted-foreground text-[1.083rem] tabular-nums">
+            {equippedIds.length} of {max}
+          </span>
+        </div>
+        {equipped.length > 0 && tiles(equipped)}
+        {equippedIds.length === 0 && (
+          <p className="text-muted-foreground text-[1.083rem]">
+            Nothing equipped. Choose from the {heading.toLowerCase()} below.
+          </p>
+        )}
+      </section>
+      <section aria-labelledby={`${id}-others`} className="flex flex-col gap-[8px]">
+        <h3 id={`${id}-others`} className={GROUP_TITLE}>
+          {heading}
+        </h3>
+        {others.length > 0 ? (
+          tiles(others)
+        ) : (
+          <p className="text-muted-foreground text-[1.083rem]">Nothing available</p>
+        )}
+      </section>
+    </div>
+  );
+};
+
+const GROUP_TITLE = "font-bold text-lg/[1.26]";
+
+type CarriedItem = Pick<
+  UserItem,
+  | "itemId"
+  | "level"
+  | "experience"
+  | "fortification"
+  | "equipped"
+  | "quantity"
+  | "isInAuction"
+  | "craftingFinishedAt"
+>;
+
+/**
+ * Ranked battles take an item's level and upgrades from the player's own copy, the worn one
+ * first and then the highest, as `initiateBattle` does; without one it fights at level 1.
+ * Imbuements and wear stay out of them.
+ */
+const rankedCopy = (itemId: string, carried: CarriedItem[]) => {
+  const [copy] = carried
+    .filter(
+      (owned) =>
+        owned.itemId === itemId &&
+        owned.quantity > 0 &&
+        !owned.isInAuction &&
+        (!owned.craftingFinishedAt || owned.craftingFinishedAt < new Date()),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.equipped !== "NONE") - Number(a.equipped !== "NONE") ||
+        b.level - a.level ||
+        b.experience - a.experience,
+    );
+  if (!copy) return undefined;
+  const { level, experience, fortification } = copy;
+  return { level, experience, fortification };
+};
+
+/** Limits on single effects, told before the player tries to equip a second one. */
+const rankedLimitNotes = ({ effects }: Pick<Item, "effects">) => [
+  ...(effects.some(({ type }) => type === "poison")
+    ? [
+        `This item poisons. A ranked loadout can hold ${RANKED_LOADOUT_MAX_POISON_ITEMS} like it.`,
+      ]
+    : []),
+  ...(effects.some(({ type }) => type === "increasepoolcost")
+    ? [
+        `This item raises pool costs. A ranked loadout can hold ${RANKED_LOADOUT_MAX_INCREASECOST_ITEMS} like it.`,
+      ]
+    : []),
+];
 
 /** Ranked battles draw from free shop items only. */
 const RANKED_SHOP_ITEMS = {

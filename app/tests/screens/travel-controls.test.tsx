@@ -10,6 +10,7 @@ import * as itemLoadout from "@/layout/ItemLoadoutSelector";
 import * as jutsuLoadout from "@/layout/JutsuLoadoutSelector";
 import * as position from "@/layout/TravelPositionLabel";
 import * as war from "@/layout/WarFieldActions";
+import { KESSEN_PACK_IDS } from "@/libs/kessen/packs";
 import type { UserWithRelations } from "@/routers/profile";
 import { TravelNavigationContext } from "@/screens/travel/TravelNavigationContext";
 import { TravelView } from "@/screens/travel/TravelView";
@@ -67,7 +68,11 @@ beforeEach(() => {
   vi.spyOn(jutsuLoadout, "default").mockReturnValue(null);
   vi.spyOn(itemLoadout, "default").mockReturnValue(null);
   vi.spyOn(war, "WarFieldActions").mockReturnValue(null);
+  const noData = { useQuery: () => ({}) };
   Object.assign(vi.spyOn(client, "api" as never), {
+    item: { getUserItemsWithVariants: noData },
+    bloodline: { getAllNames: noData },
+    skillTree: { getAllNames: noData },
     stealth: {
       activateStealth: { useMutation: () => ({ mutate: activate, isPending: false }) },
       deactivateStealth: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
@@ -223,4 +228,207 @@ it("keeps labeled map actions behind the sector layout's own bottom-menu trigger
   } finally {
     controls.remove();
   }
+});
+
+const pill = {
+  id: "pill-stack",
+  itemId: "pill",
+  quantity: 12,
+  level: 1,
+  durability: 100,
+  craftingFinishedAt: null,
+  item: {
+    id: "pill",
+    name: "Soldier Pill",
+    image: null,
+    description: "",
+    rarity: "EPIC",
+    itemType: "CONSUMABLE",
+    slot: "ITEM",
+    target: "SELF",
+    maxDurability: 100,
+    effects: [{ type: "heal", power: 25, calculation: "percentage" }],
+  },
+};
+
+it("names carried consumables with their stack and opens their details", () => {
+  const setUserItem = vi.fn();
+  const setIsOpen = vi.fn();
+  // Details closed without using the item leave it chosen; the next tap opens them again.
+  const view = render(
+    <TravelFixture
+      sessionOverrides={{
+        userItems: [pill] as never,
+        useritem: pill as never,
+        isOpen: false,
+        setUserItem,
+        setIsOpen,
+      }}
+    />,
+  );
+  const tile = view.getByRole("button", { name: /Soldier Pill/ });
+  expect(tile.textContent).toContain("×12");
+  expect(tile.textContent).toContain("Epic, Heal 25%");
+  fireEvent.click(tile);
+  expect(setUserItem).toHaveBeenCalledWith(pill);
+  expect(setIsOpen).toHaveBeenCalledWith(true);
+});
+
+it.each([
+  ["CONSUMABLE", "Use one"],
+  ["MEAL", "Eat meal"],
+])("uses one of an opened %s stack", (itemType, label) => {
+  const consume = vi.fn();
+  const useritem = { ...pill, item: { ...pill.item, itemType } };
+  const view = render(
+    <TravelFixture
+      sessionOverrides={{
+        userItems: [useritem] as never,
+        useritem: useritem as never,
+        isOpen: true,
+        setIsOpen: vi.fn(),
+        consume,
+      }}
+    />,
+  );
+  const dialog = view.getByRole("dialog");
+  expect(dialog.textContent).toContain("Soldier Pill");
+  expect(dialog.textContent).toContain("12 left");
+  expect(dialog.textContent).toContain("Heal 25%");
+  fireEvent.click(view.getByRole("button", { name: label }));
+  expect(consume).toHaveBeenCalledWith(
+    expect.objectContaining({ userItemId: "pill-stack", expectedQuantity: 12 }),
+  );
+});
+
+it("tells what a flat heal gives in travel, not its larger amount in battle", () => {
+  const draught = {
+    ...pill,
+    level: 3,
+    item: {
+      ...pill.item,
+      effects: [
+        {
+          type: "heal",
+          power: 35,
+          powerPerLevel: 1,
+          calculation: "static",
+          rounds: 2,
+          poolsAffected: ["Health"],
+        },
+        { type: "absorb", power: 10, powerPerLevel: 1, calculation: "percentage" },
+      ],
+    },
+  };
+  const view = render(
+    <TravelFixture
+      sessionOverrides={{
+        userItems: [draught] as never,
+        useritem: draught as never,
+        isOpen: true,
+        setIsOpen: vi.fn(),
+      }}
+    />,
+  );
+  const tile = view.getByRole("list", { name: "Consumables", hidden: true });
+  const dialog = view.getByRole("dialog");
+  for (const { textContent } of [tile, dialog]) {
+    expect(textContent).toContain("Heal 35 health");
+    expect(textContent).not.toMatch(/350|380|38|2 rounds/);
+  }
+  // What only battles apply keeps its growth, and the item stays usable there.
+  expect(dialog.textContent).toContain("Absorb 13%");
+  expect(dialog.textContent).not.toContain("Not usable in battle");
+});
+
+it.each([
+  ["increaseregeneration", "Regeneration +5%"],
+  // Potency tags without rounds get them from their schema.
+  ["increasepotency", "Potency +5%"],
+])("shows how long an %s meal lasts and never battle rounds", (type, title) => {
+  const meal = {
+    ...pill,
+    item: {
+      ...pill.item,
+      itemType: "MEAL",
+      mealDurationSeconds: 2400,
+      effects: [
+        {
+          type,
+          power: 5,
+          powerPerLevel: 1,
+          calculation: "percentage",
+          rounds: 10,
+        },
+      ],
+    },
+  };
+  const view = render(
+    <TravelFixture
+      sessionOverrides={{
+        userItems: [meal] as never,
+        useritem: meal as never,
+        isOpen: true,
+        setIsOpen: vi.fn(),
+      }}
+    />,
+  );
+  const tile = view.getByRole("list", { name: "Consumables", hidden: true });
+  const dialog = view.getByRole("dialog");
+  for (const { textContent } of [tile, dialog]) {
+    expect(textContent).toContain(title);
+    expect(textContent).not.toMatch(/rounds|per level/);
+  }
+  expect(dialog.textContent?.match(/Lasts\s*40m/g)).toHaveLength(1);
+});
+
+it("tells a card pack's guarantees before it is opened, and links odds and statistics", () => {
+  const pack = {
+    ...pill,
+    item: {
+      ...pill.item,
+      id: KESSEN_PACK_IDS.paper,
+      name: "Paper Bundle",
+      effects: [{ type: "noncombatconsumereward" }],
+    },
+  };
+  const view = render(
+    <TravelFixture
+      sessionOverrides={{
+        userItems: [pack] as never,
+        useritem: pack as never,
+        isOpen: true,
+        setIsOpen: vi.fn(),
+      }}
+    />,
+  );
+  const tile = view.getByRole("list", { name: "Consumables", hidden: true });
+  expect(tile.textContent).toContain("Card pack");
+  const dialog = view.getByRole("dialog");
+  expect(dialog.textContent).toContain("Pity");
+  expect(dialog.textContent).toContain("Duplicates");
+  view.getByRole("button", { name: "Open pack" });
+  view.getByRole("link", { name: "Odds and pity on the Kessen Packs tab" });
+  expect(view.getByRole("link", { name: "Statistics" }).getAttribute("href")).toBe(
+    `/manual/item/statistics/${KESSEN_PACK_IDS.paper}`,
+  );
+});
+
+it("moves the focus to the heading when the last of a stack is used up", () => {
+  const other = { ...pill, id: "other", item: { ...pill.item, name: "Herb" } };
+  const overrides = { isOpen: false, setIsOpen: vi.fn(), setUserItem: vi.fn() };
+  const view = render(
+    <TravelFixture
+      sessionOverrides={{ ...overrides, userItems: [pill, other] as never }}
+    />,
+  );
+  const tile = view.getByRole("button", { name: /Soldier Pill/ });
+  fireEvent.click(tile);
+  tile.focus();
+  view.rerender(
+    <TravelFixture sessionOverrides={{ ...overrides, userItems: [other] as never }} />,
+  );
+  expect(document.activeElement).toBe(
+    view.getByRole("heading", { name: "Consumables" }),
+  );
 });

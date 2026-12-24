@@ -123,6 +123,9 @@ const setup = async (cached?: JutsuEquipLimit[]) => {
               case "item.getAll":
                 resolve({ data: [] });
                 break;
+              case "item.getUserItems":
+                resolve([]);
+                break;
               case "jutsu.getAll":
                 resolve({ data: jutsus, nextCursor: undefined });
                 break;

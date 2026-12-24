@@ -8,10 +8,13 @@ import {
   GATHERING_ITEM_DROP_CHANCES,
   GATHERING_RANKS,
   GATHERING_REQUIRED_EXP,
+  ItemRarities,
 } from "@/drizzle/constants";
 import ContentBox from "@/layout/ContentBox";
+import { rarityFrameClass, rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import QuestPicker from "@/layout/QuestPicker";
 import { getGatheringRank, getGatheringRankProgress } from "@/libs/gathering";
+import { cn } from "@/libs/shadui";
 import { capitalizeFirstLetter } from "@/utils/string";
 import { useRequiredUserDataSelector } from "@/utils/UserContext";
 
@@ -78,16 +81,23 @@ export default function OccupationGathering() {
                   Your current drop chances for {gatheringRank}:
                 </div>
                 <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                  {Object.entries(GATHERING_ITEM_DROP_CHANCES[gatheringRank]).map(
-                    ([rarity, chance], i) => (
-                      <div key={`${rarity}-${i}`} className="text-center">
-                        <Badge variant="outline" className="mb-2 capitalize">
-                          {rarity.toLowerCase()}
-                        </Badge>
-                        <div className="font-bold text-lg">{chance}%</div>
+                  {ItemRarities.map((rarity) => (
+                    <div key={rarity} className="text-center">
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "mb-2",
+                          rarityFrameClass[rarity],
+                          rarityTextClass[rarity],
+                        )}
+                      >
+                        {rarityLabel[rarity]}
+                      </Badge>
+                      <div className="text-lg font-bold">
+                        {GATHERING_ITEM_DROP_CHANCES[gatheringRank][rarity]}%
                       </div>
-                    ),
-                  )}
+                    </div>
+                  ))}
                 </div>
               </div>
             </CardContent>
@@ -114,19 +124,18 @@ export default function OccupationGathering() {
                         <div className="ml-2 space-y-1 text-muted-foreground">
                           <div>Drop Chances:</div>
                           <ul className="space-y-1">
-                            {Object.entries(GATHERING_ITEM_DROP_CHANCES[rank]).map(
-                              ([rarity, chance], i) => (
-                                <li
-                                  key={`${rarity}-${i}`}
-                                  className="flex justify-between"
+                            {ItemRarities.map((rarity) => (
+                              <li key={rarity} className="flex justify-between">
+                                <span
+                                  className={cn("font-bold", rarityTextClass[rarity])}
                                 >
-                                  <span>
-                                    • {capitalizeFirstLetter(rarity.toLowerCase())}:
-                                  </span>
-                                  <span>{chance}%</span>
-                                </li>
-                              ),
-                            )}
+                                  {rarityLabel[rarity]}
+                                </span>
+                                <span>
+                                  {GATHERING_ITEM_DROP_CHANCES[rank][rarity]}%
+                                </span>
+                              </li>
+                            ))}
                           </ul>
                         </div>
                       </div>

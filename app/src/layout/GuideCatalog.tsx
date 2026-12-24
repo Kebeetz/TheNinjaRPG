@@ -1,3 +1,4 @@
+import { rarityLabel, rarityTextClass } from "@/layout/items/rarity";
 import Link from "@/layout/Link";
 import { isFarmMarketSeed } from "@/libs/farming";
 import type { fetchBloodlineCatalog, fetchFarmCatalog } from "@/queries/guide";
@@ -62,7 +63,11 @@ export const FarmCatalog: React.FC<{ rows: FarmRow[] }> = ({ rows }) => {
                     ? `${row.farmSellValue.toLocaleString("en-US")} farm coins`
                     : `${row.cost.toLocaleString("en-US")} ryo`}
                 </td>
-                <td className={TD}>{row.rarity.toLowerCase()}</td>
+                <td className={TD}>
+                  <span className={`font-bold ${rarityTextClass[row.rarity]}`}>
+                    {rarityLabel[row.rarity]}
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>

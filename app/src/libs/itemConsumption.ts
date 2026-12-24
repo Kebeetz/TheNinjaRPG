@@ -1,5 +1,7 @@
 import { nanoid } from "nanoid";
 import type { Item } from "@/drizzle/schema";
+import type { ComparableUserItem, EffectRow } from "@/libs/itemStats";
+import { mealEffectRows, userItemEffectRows } from "@/libs/itemStats";
 import { isRetryableTrpcError } from "@/utils/error";
 import {
   safeSessionStorageGetItem,
@@ -59,6 +61,26 @@ export const getItemConsumeErrorMessage = (
       (effect.rewardMode === "weightedCache" || (effect.reward_pets?.length ?? 0) > 0),
   );
   return isCache
-    ? "Could not confirm item use. Try Consume again to check the opening."
+    ? "Could not confirm item use. Try using it again to check the opening."
     : "Could not confirm item use. Refresh your inventory to check the result.";
+};
+
+/**
+ * The effects of a carried consumable as using it outside battle applies them: heals add
+ * their stored power at once, and meals run on the clock. Effects that only battles apply
+ * stay as they are there.
+ */
+export const consumedEffectRows = (userItem: ComparableUserItem): EffectRow[] => {
+  const { item } = userItem;
+  if (item.itemType === "MEAL") return mealEffectRows(item.effects);
+  return userItemEffectRows({
+    ...userItem,
+    item: {
+      ...item,
+      preventBattleUsage: true,
+      effects: item.effects.map((effect) =>
+        effect.type === "heal" ? { ...effect, powerPerLevel: 0, rounds: 0 } : effect,
+      ),
+    },
+  });
 };

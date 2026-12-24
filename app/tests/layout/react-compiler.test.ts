@@ -123,6 +123,8 @@ const targets = [
   ["layout/battlearena/TrainingMode.tsx", ["TrainingMode"]],
   ["layout/battlearena/RankedMode.tsx", ["RankedMode"]],
   ["layout/battlearena/PyramidMode.tsx", ["PyramidMode", "TowerHeading"]],
+  ["layout/PvpRank.tsx", ["RankedItems"]],
+  ["layout/ActiveTimedBuffs.tsx", ["ActiveTimedBuffs"]],
   ["layout/ChatConversation.tsx", ["ChatConversation"]],
   ["layout/RichInput.tsx", ["RichInput"]],
   ["layout/CombatActions.tsx", ["ActionSelector", "ActionOption"]],

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChartBig,
   Cookie,
   Eye,
   EyeOff,
@@ -47,7 +48,6 @@ import type {
 } from "@/hooks/useTravelSession";
 import AutoAttackModal from "@/layout/AutoAttackModal";
 import { CaravanControlsTrigger } from "@/layout/CaravanControls";
-import { ActionSelector } from "@/layout/CombatActions";
 import Confirm from "@/layout/Confirm";
 import ContentBox from "@/layout/ContentBox";
 import {
@@ -57,8 +57,13 @@ import {
 import { FindSectorPopover, SectorIdField } from "@/layout/FindSectorPopover";
 import { HuntingArrival } from "@/layout/HuntingArrival";
 import ItemLoadoutSelector from "@/layout/ItemLoadoutSelector";
-import ItemWithEffects from "@/layout/ItemWithEffects";
+import { KessenPackRules } from "@/layout/ItemWithEffects";
+import { MAIN_ACTION } from "@/layout/items/controls";
+import { ItemDetails, ItemHeading } from "@/layout/items/ItemDetails";
+import { ItemEffects } from "@/layout/items/ItemRow";
+import { ItemTile, TILE_GRID } from "@/layout/items/ItemTile";
 import JutsuLoadoutSelector from "@/layout/JutsuLoadoutSelector";
+import Link from "@/layout/Link";
 import Loader from "@/layout/Loader";
 import MapError from "@/layout/MapError";
 import Modal from "@/layout/Modal";
@@ -70,7 +75,9 @@ import { mapIconToolClassName, mapToolClassName } from "@/layout/travel/styles";
 import { WarFieldActions } from "@/layout/WarFieldActions";
 import { canAttemptAwakeAction } from "@/libs/actionReadiness";
 import { nonCombatConsume } from "@/libs/item";
-import { getItemConsumeInput } from "@/libs/itemConsumption";
+import { consumedEffectRows, getItemConsumeInput } from "@/libs/itemConsumption";
+import { asUserItem, itemKindWord } from "@/libs/itemStats";
+import { isKessenPackId } from "@/libs/kessen/packs";
 import { hasRequiredRank } from "@/libs/rank";
 import { calcGlobalTravelTime, describeGlobalTravelTime } from "@/libs/travel";
 import { TravelNavigationContext } from "@/screens/travel/TravelNavigationContext";
@@ -187,6 +194,17 @@ export function TravelView({
     globeFocusSector,
     showSector,
   } = session;
+  // The opened consumable, which takes the focus back when its details close.
+  const consumableTileRef = useRef<HTMLButtonElement>(null);
+  const consumablesTitleRef = useRef<HTMLHeadingElement>(null);
+  // Using up the last of a stack removes its tile, so the heading takes the focus.
+  useEffect(() => {
+    if (isOpen || !consumableTileRef.current || consumableTileRef.current.isConnected)
+      return;
+    consumableTileRef.current = null;
+    if (document.activeElement === document.body)
+      consumablesTitleRef.current?.focus({ preventScroll: true });
+  }, [userItems, isOpen]);
   const hasUser = !!userData;
   // A requested trip starts as its confirmation's Travel does. A trip the control that
   // named it already confirmed starts at once unless the player cannot set out.
@@ -331,7 +349,6 @@ export function TravelView({
       nonCombatConsume(i.item, userData) &&
       (!i.craftingFinishedAt || i.craftingFinishedAt < new Date()),
   );
-  const shownConsumables = consumableItems?.map((ui) => ({ ...ui.item, ...ui }));
 
   // Render
 
@@ -976,59 +993,95 @@ export function TravelView({
           Auto-Attack: Scanning for enemies to hunt...
         </div>
       )}
-      {shownConsumables && shownConsumables.length > 0 && (
-        <div className="flex flex-col" inert={isFetchingItems}>
-          <p className="font-bold">Consumables</p>
+      {consumableItems && consumableItems.length > 0 && (
+        <div className="@container flex flex-col gap-2" inert={isFetchingItems}>
+          <h2
+            ref={consumablesTitleRef}
+            tabIndex={-1}
+            className="font-bold outline-none"
+          >
+            Consumables
+          </h2>
           {isFetchingItems && <Loader explanation="Refreshing items" />}
-          <ActionSelector
-            className="grid-cols-6"
-            items={shownConsumables}
-            counts={shownConsumables}
-            selectedId={useritem?.id}
-            showBgColor={false}
-            showLabels={false}
-            onClick={(id) => {
-              if (id === useritem?.id) {
-                setUserItem(undefined);
-                setIsOpen(false);
-              } else {
-                setUserItem(shownConsumables?.find((item) => item.id === id));
-                setIsOpen(true);
-              }
-            }}
-          />
+          <ul aria-label="Consumables" className={TILE_GRID}>
+            {consumableItems.map((owned) => (
+              <li key={owned.id}>
+                <ItemTile
+                  item={{ ...owned.item, id: owned.id }}
+                  quantity={owned.quantity}
+                  note={
+                    isKessenPackId(owned.item.id) ? (
+                      itemKindWord({ ...owned.item, isPack: true })
+                    ) : (
+                      <ItemEffects
+                        rows={consumedEffectRows(asUserItem(owned.item, owned)).slice(
+                          0,
+                          1,
+                        )}
+                      />
+                    )
+                  }
+                  onClick={(event) => {
+                    consumableTileRef.current = event.currentTarget;
+                    setUserItem(owned);
+                    setIsOpen(true);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
           {isInteractive && isOpen && useritem && (
             <Modal
-              title="Item Details"
+              title="Item details"
               isOpen={isOpen}
               setIsOpen={setIsOpen}
-              keepOpenOnAccept
+              returnFocusRef={consumableTileRef}
             >
-              <ItemWithEffects
-                item={{
-                  ...useritem.item,
-                  curDurability: useritem.durability,
-                }}
-                key={useritem.id}
-                showStatistic="item"
-              />
-              {!isConsuming && (
-                <div className="flex flex-row gap-1">
-                  {nonCombatConsume(useritem.item, userData) && (
+              <div className="flex flex-col gap-[14px]">
+                <ItemHeading item={useritem.item} titleAs="h3">
+                  {useritem.quantity > 1 && (
+                    <span>{useritem.quantity.toLocaleString()} left</span>
+                  )}
+                </ItemHeading>
+                {isConsuming && <Loader explanation="Using" />}
+                <div className="flex flex-wrap gap-2">
+                  {!isConsuming && nonCombatConsume(useritem.item, userData) && (
                     <Button
-                      variant="info"
+                      className={MAIN_ACTION}
                       disabled={isFetchingItems}
                       onClick={() =>
                         consume(getItemConsumeInput(userData?.userId ?? "", useritem))
                       }
                     >
-                      <Cookie className="mr-2 h-5 w-5" />
-                      Consume
+                      <Cookie className="h-5 w-5" aria-hidden />
+                      {useritem.item.itemType === "MEAL"
+                        ? "Eat meal"
+                        : isKessenPackId(useritem.item.id)
+                          ? "Open pack"
+                          : "Use one"}
                     </Button>
                   )}
+                  <Button variant="outline" className={MAIN_ACTION} asChild>
+                    <Link href={`/manual/item/statistics/${useritem.item.id}`}>
+                      <BarChartBig className="h-4 w-4" aria-hidden />
+                      Statistics
+                    </Link>
+                  </Button>
                 </div>
-              )}
-              {isConsuming && <Loader explanation="Using" />}
+                {isKessenPackId(useritem.item.id) && (
+                  <KessenPackRules
+                    packItemId={useritem.item.id}
+                    effects={useritem.item.effects}
+                    className="my-0 text-[1.083rem]/[1.38]"
+                  />
+                )}
+                <ItemDetails
+                  key={useritem.id}
+                  item={useritem.item}
+                  owned={useritem}
+                  effects={consumedEffectRows(asUserItem(useritem.item, useritem))}
+                />
+              </div>
             </Modal>
           )}
         </div>

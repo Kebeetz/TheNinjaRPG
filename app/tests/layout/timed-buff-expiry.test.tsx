@@ -22,12 +22,13 @@ const meal = {
   itemId: "stew",
   item: { name: "Stew", image: null },
   quest: null,
-  effects: [],
+  effects: [] as never[],
   createdAt: new Date(0),
   expiresAt: new Date(0),
 };
 
 beforeEach(() => {
+  meal.effects = [];
   vi.spyOn(sleep, "useSleepToggle").mockReturnValue({
     toggleSleep: vi.fn(),
     isTogglingSleep: false,
@@ -109,5 +110,21 @@ describe("timed buff expiry", () => {
     });
     expect(refetchBuffs).toHaveBeenCalledTimes(1);
     expect(invalidateProfile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["increaseregeneration", "Regeneration +10%"],
+    // Potency tags without rounds get them from their schema.
+    ["increasepotency", "Potency +10%"],
+  ])("names an active %s in plain words, without battle rounds", (type, title) => {
+    meal.effects = [
+      { type, power: 10, powerPerLevel: 1, calculation: "percentage", rounds: 10 },
+    ] as never;
+    render(<ActiveTimedBuffs />);
+    const entry = screen.getByRole("listitem");
+    expect(entry.textContent).toContain("Stew");
+    expect(entry.textContent).toContain("Meal effect");
+    expect(entry.textContent).toContain(title);
+    expect(entry.textContent).not.toMatch(/rounds|per level/);
   });
 });
