@@ -1,11 +1,13 @@
 import { nanoid } from "nanoid";
 import type { Item } from "@/drizzle/schema";
+import { type EffectRow, shownEffectRows } from "@/libs/itemStats";
 import { isRetryableTrpcError } from "@/utils/error";
 import {
   safeSessionStorageGetItem,
   safeSessionStorageRemoveItem,
   safeSessionStorageSetItem,
 } from "@/utils/storage";
+import type { ZodAllTags } from "@/validators/combat";
 
 // Memory retains retries when browser storage is unavailable; session storage survives reloads.
 const pending = new Map<string, string>();
@@ -62,3 +64,22 @@ export const getItemConsumeErrorMessage = (
     ? "Could not confirm item use. Use it again to check the opening."
     : "Could not confirm item use. Refresh your inventory to check the result.";
 };
+
+/**
+ * The effects of a carried consumable as using it outside battle applies them: heals add
+ * their stored power at once, and meals run on the clock. Effects that only battles apply
+ * stay as they are there; card packs have none to show.
+ */
+export const consumedEffectRows = (
+  userItem: Parameters<typeof shownEffectRows>[0],
+): EffectRow[] =>
+  shownEffectRows({
+    ...userItem,
+    item: {
+      ...userItem.item,
+      preventBattleUsage: true,
+      effects: ((userItem.item.effects ?? []) as ZodAllTags[]).map((effect) =>
+        effect.type === "heal" ? { ...effect, powerPerLevel: 0, rounds: 0 } : effect,
+      ),
+    },
+  });

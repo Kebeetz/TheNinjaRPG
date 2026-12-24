@@ -41,6 +41,8 @@ export const modalFooterClassName = cn(
 interface ModalProps {
   id?: string;
   title: string;
+  /** What screen readers call the dialog, where the title alone does not say what it is about. */
+  titleLabel?: string;
   children: string | React.ReactNode;
   className?: string;
   /** Merges into the scrollable body wrapper (default `space-y-2 py-4`). */
@@ -233,7 +235,10 @@ export const Modal: React.FC<ModalProps> = (props) => {
         <DialogHeader
           className={props.centerText ? "items-center text-center" : undefined}
         >
-          <DialogTitle className={props.centerText ? "text-center" : undefined}>
+          <DialogTitle
+            aria-label={props.titleLabel}
+            className={props.centerText ? "text-center" : undefined}
+          >
             {props.title}
           </DialogTitle>
         </DialogHeader>
