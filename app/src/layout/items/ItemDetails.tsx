@@ -105,12 +105,14 @@ export function ItemHeading({
  * one copy's level, wear, upgrades and imbuements. With `isCompared` it first shows the
  * item's stats beside those of the gear the player wears in its place. Goods and cards show
  * no battle effects. What a seed, crop or fertilizer does on the farm is not part of it and
- * stands beside it.
+ * stands beside it, or in `facts`.
  */
 export function ItemDetails({
   item,
   owned,
   isCompared = false,
+  effects,
+  facts,
 }: {
   item: DetailedItem &
     ComparableUserItem["item"] & {
@@ -120,6 +122,10 @@ export function ItemDetails({
   /** One physical copy's own state, such as an auction lot's. */
   owned?: Partial<OwnedState>;
   isCompared?: boolean;
+  /** Its effects where they apply differently from battle, such as when eaten in travel. */
+  effects?: EffectRow[];
+  /** Stands for the usual list of the item's facts, such as what a good is for. */
+  facts?: ReactNode;
 }) {
   const userItem = asUserItem(item, owned);
   const { comparison, slots, pick } = useWornComparison(userItem, isCompared);
@@ -130,17 +136,19 @@ export function ItemDetails({
   const { data: skills } = api.skillTree.getAllNames.useQuery(undefined, {
     enabled: !!item.requiredSkillId,
   });
-  const effects = shownEffectRows(userItem);
+  const shownEffects = effects ?? shownEffectRows(userItem);
   const imbuements = finishedImbuementItems(userItem);
   const details = [
-    ...itemDetailRows(
-      item,
-      {
-        bloodline: bloodlines?.find(({ id }) => id === item.bloodlineId)?.name,
-        skill: skills?.find(({ id }) => id === item.requiredSkillId)?.name,
-      },
-      userItem.level,
-    ),
+    ...(facts
+      ? []
+      : itemDetailRows(
+          item,
+          {
+            bloodline: bloodlines?.find(({ id }) => id === item.bloodlineId)?.name,
+            skill: skills?.find(({ id }) => id === item.requiredSkillId)?.name,
+          },
+          userItem.level,
+        )),
     ...fortificationRows(userItem),
   ];
   return (
@@ -154,8 +162,12 @@ export function ItemDetails({
           onPick={pick}
         />
       )}
-      {effects.length > 0 && (
-        <EffectExplanations rows={effects} hasValues={!comparison} element={element} />
+      {shownEffects.length > 0 && (
+        <EffectExplanations
+          rows={shownEffects}
+          hasValues={!comparison}
+          element={element}
+        />
       )}
       {imbuements.map((imbuement, index) => (
         // Two crystals of one kind can sit in the same item.
@@ -176,6 +188,7 @@ export function ItemDetails({
         </section>
       ))}
       <section aria-label="Details" className="flex flex-col gap-[6px]">
+        {facts}
         <DetailRows rows={details} />
         {showsDurability(userItem) && (
           <Durability current={userItem.durability} max={item.maxDurability} />

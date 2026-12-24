@@ -354,7 +354,7 @@ export const DARK_SURFACE =
   "border-white/10 bg-[color-mix(in_oklab,black_70%,hsl(var(--primary)))] text-[#f6ead6]";
 
 /** The favorite star on a top corner of the art. */
-const FAVORITE_STAR =
+export const FAVORITE_STAR =
   "absolute top-[5px] z-20 flex h-[22px] w-[22px] items-center justify-center rounded-full bg-card/95 pointer-coarse:before:absolute pointer-coarse:before:-inset-[11px] pointer-coarse:before:content-['']";
 
 /** Data-transfer type carrying a dragged user item's id. */

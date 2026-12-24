@@ -51,6 +51,14 @@ it("reads a worn tile's wear as part of a list, before the name", () => {
   );
 });
 
+it("marks a favorite for the eye and for screen readers", () => {
+  const { container } = render(
+    <ItemTile item={dagger} note="Damage 27" isFavorite onClick={() => {}} />,
+  );
+  expect(screen.getByRole("button").textContent).toContain("Epic, favorite, Damage 27");
+  expect(container.querySelector("svg.fill-amber-400")).not.toBeNull();
+});
+
 it("leaves out a stack of one, unworn gear and an unknown rarity", () => {
   render(
     <ItemTile
