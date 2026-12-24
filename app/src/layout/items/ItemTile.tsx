@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Star } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
 import type { ItemRarity } from "@/drizzle/constants";
 import { type ArtBadgeProps, ArtBadges } from "@/layout/items/ArtBadges";
 import { ItemArt } from "@/layout/items/ItemArt";
@@ -19,6 +20,7 @@ export function ItemTile({
   level,
   quantity,
   wear,
+  isFavorite = false,
   isChosen,
   onClick,
   href,
@@ -46,6 +48,14 @@ export function ItemTile({
             {tag}
           </span>
         )}
+        {isFavorite && (
+          <span
+            aria-hidden
+            className="bg-card/95 absolute top-[5px] right-[5px] z-10 flex h-[22px] w-[22px] items-center justify-center rounded-full"
+          >
+            <Star className="h-[14px] w-[14px] fill-amber-400 text-amber-600" />
+          </span>
+        )}
         <ArtBadges level={level} quantity={quantity} wear={wear} isLarge />
       </ItemArt>
       <span className={tileNameClass(item.name)}>{item.name}</span>
@@ -53,9 +63,10 @@ export function ItemTile({
         {item.rarity && (
           <span className="sr-only">
             {rarityLabel[item.rarity]}
-            {note ? ", " : ""}
+            {note || isFavorite ? ", " : ""}
           </span>
         )}
+        {isFavorite && <span className="sr-only">favorite{note ? ", " : ""}</span>}
         {note}
       </span>
     </>
@@ -89,6 +100,13 @@ export function ItemTile({
     </div>
   );
 }
+
+/**
+ * A list of tiles: as many as fit from 120px, and never fewer than three to a row on the
+ * narrowest phones. The parent sets the container for the higher art of wide lists.
+ */
+export const TILE_GRID =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(120px,calc((100%_-_16px)/3)),1fr))] gap-[8px]";
 
 /**
  * Rarity surfaces of whole tiles, mixed into the theme's own card colour so names stay
@@ -148,9 +166,11 @@ interface ItemTileProps extends Omit<ArtBadgeProps, "isLarge"> {
   note?: ReactNode;
   /** A word or two on the art, such as "Bonus". */
   tag?: string;
+  /** Marks one of the player's favorites with a star on the art. */
+  isFavorite?: boolean;
   /** Whether it is picked, where tiles can be; a tile that opens something leaves it out. */
   isChosen?: boolean;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Makes the tile a link instead of a button. */
   href?: string;
   /** Another shape for the art where a list has room for larger pictures. */

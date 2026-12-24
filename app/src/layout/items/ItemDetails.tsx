@@ -113,6 +113,7 @@ export function ItemDetails({
   item,
   owned,
   isCompared = false,
+  effects,
 }: {
   item: DetailedItem &
     ComparableUserItem["item"] & {
@@ -123,6 +124,8 @@ export function ItemDetails({
   /** One physical copy's own state, such as an auction lot's. */
   owned?: Partial<OwnedState>;
   isCompared?: boolean;
+  /** Its effects where they apply differently from battle, such as when eaten in travel. */
+  effects?: EffectRow[];
 }) {
   const userItem = asUserItem(item, owned);
   const { comparison, slots, pick } = useWornComparison(userItem, isCompared);
@@ -137,11 +140,12 @@ export function ItemDetails({
     item.itemType !== "FURNITURE" &&
     item.itemType !== "CARD" &&
     !isKessenPackId(item.id);
-  const effects = !hasEffects
+  const shownEffects = !hasEffects
     ? []
-    : item.itemType === "MEAL"
-      ? mealEffectRows((item.effects ?? []) as ZodAllTags[])
-      : userItemEffectRows(userItem);
+    : (effects ??
+      (item.itemType === "MEAL"
+        ? mealEffectRows((item.effects ?? []) as ZodAllTags[])
+        : userItemEffectRows(userItem)));
   const { imbuements } = userItemDisplay(userItem);
   const details = [
     ...itemDetailRows(
@@ -165,10 +169,10 @@ export function ItemDetails({
           onPick={pick}
         />
       )}
-      {effects.length > 0 && (
+      {shownEffects.length > 0 && (
         <Effects
           label="Effects"
-          rows={effects}
+          rows={shownEffects}
           hasValues={!comparison}
           element={element}
         />
